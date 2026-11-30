@@ -109,9 +109,14 @@ var initialisms = map[string]string{
 	"mb": "MB", "gb": "GB", "api": "API", "vnc": "VNC", "uri": "URI",
 }
 
-// goName converts a snake_case or SCREAMING_SNAKE spec name to Go CamelCase.
+// camelBoundary matches a lower-case letter or digit followed by an upper-case
+// one, where a camelCase name starts a new word.
+var camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
+// goName converts a camelCase, snake_case or SCREAMING_SNAKE spec name to Go
+// CamelCase: publicIpRequired -> PublicIPRequired.
 func goName(s string) string {
-	parts := strings.Split(strings.ToLower(s), "_")
+	parts := strings.Split(strings.ToLower(camelBoundary.ReplaceAllString(s, "${1}_${2}")), "_")
 	var b strings.Builder
 	for _, p := range parts {
 		if p == "" {
@@ -407,7 +412,7 @@ func (g *generator) renderTypes(ops []opInfo) []byte {
 	var b strings.Builder
 	b.WriteString(g.header())
 
-	// region and account_id of request bodies come from api.CallOption.
+	// region and accountId of request bodies come from api.CallOption.
 	bodies := map[string]bool{}
 	for _, op := range ops {
 		bodies[op.bodyRef] = true
@@ -429,7 +434,7 @@ func (g *generator) renderTypes(ops []opInfo) []byte {
 		writeDoc(body, tn, sch.Description)
 		fmt.Fprintf(body, "type %s struct {\n", tn)
 		for _, prop := range sortedKeys(sch.Properties) {
-			if bodies[name] && (prop == "region" || prop == "account_id") {
+			if bodies[name] && (prop == "region" || prop == "accountId") {
 				continue
 			}
 			ps := sch.Properties[prop]
@@ -509,7 +514,7 @@ func sortedKeys[T any](m map[string]T) []string {
 }
 
 // trivialBody reports whether a request body schema carries nothing but
-// call-scoping fields (region/account_id); such operations get a
+// call-scoping fields (region/accountId); such operations get a
 // variadic-option signature instead of a request struct.
 func (g *generator) trivialBody(ref string) bool {
 	if ref == "" {
@@ -517,7 +522,7 @@ func (g *generator) trivialBody(ref string) bool {
 	}
 	sch := g.spec.Components.Schemas[ref]
 	for prop := range sch.Properties {
-		if prop != "region" && prop != "account_id" {
+		if prop != "region" && prop != "accountId" {
 			return false
 		}
 	}
@@ -608,7 +613,7 @@ func (g *generator) renderMethod(b *strings.Builder, svc serviceDef, op opInfo) 
 	writeMethodDoc(b, op, retType)
 	fmt.Fprintf(b, "func (s *%sService) %s(%s) %s {\n", svc.name, op.name, params, rets)
 
-	// region/account_id come from opts: sent as the query when there is
+	// region/accountId come from opts: sent as the query when there is
 	// no body, as the body when it holds nothing else, else merged into it.
 	errRet := "return err"
 	if retType != "" {
@@ -641,12 +646,12 @@ func (g *generator) renderMethod(b *strings.Builder, svc serviceDef, op opInfo) 
 	}
 }
 
-// checkScope verifies an operation takes region and account_id where the
+// checkScope verifies an operation takes region and accountId where the
 // generated code sends them from opts, and nothing it would silently drop.
 func (g *generator) checkScope(op opInfo) {
-	want := map[string]bool{"region": true, "account_id": true}
+	want := map[string]bool{"region": true, "accountId": true}
 	if strings.HasPrefix(op.name, "List") {
-		want = map[string]bool{"regions": true, "account_id": true, "pagination.page": true, "pagination.per_page": true}
+		want = map[string]bool{"regions": true, "accountId": true, "pagination.page": true, "pagination.perPage": true}
 	}
 	got := map[string]bool{}
 	for _, p := range op.query {
@@ -698,7 +703,7 @@ func (g *generator) renderListMethod(b *strings.Builder, svc serviceDef, op opIn
 		q.Set("pagination.page", fmt.Sprint(req.Page.Page))
 	}
 	if req.Page.PerPage > 0 {
-		q.Set("pagination.per_page", fmt.Sprint(req.Page.PerPage))
+		q.Set("pagination.perPage", fmt.Sprint(req.Page.PerPage))
 	}
 	var out %s
 	if err := s.t.Do(ctx, "GET", %q, q, nil, &out); err != nil {

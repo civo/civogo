@@ -218,7 +218,7 @@ func TestResolve(t *testing.T) {
 	if err != nil || sc != (Scope{Region: "fra1", AccountID: "acc-1"}) {
 		t.Errorf("options not applied: %+v, %v", sc, err)
 	}
-	if q := sc.Query(); q.Get("region") != "fra1" || q.Get("account_id") != "acc-1" {
+	if q := sc.Query(); q.Get("region") != "fra1" || q.Get("accountId") != "acc-1" {
 		t.Errorf("query = %v", q)
 	}
 	if _, err := Resolve(tr, []api.CallOption{api.WithRegion("lon1"), api.WithRegion("fra1")}); err == nil {
@@ -240,7 +240,7 @@ func TestListQuery(t *testing.T) {
 		t.Errorf("default query = %s", q.Encode())
 	}
 	q := ListQuery(tr, []api.CallOption{api.WithRegion("lon1"), api.WithRegion("fra1"), api.WithAccountID("acc-1")})
-	if q.Encode() != "account_id=acc-1&regions=lon1&regions=fra1" {
+	if q.Encode() != "accountId=acc-1&regions=lon1&regions=fra1" {
 		t.Errorf("query = %s", q.Encode())
 	}
 }

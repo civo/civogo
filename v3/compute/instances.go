@@ -1,4 +1,4 @@
-// Code generated from compute.openapi3.json (proto commit 60c7e49248e86df73908df1dde1c7e92ce59bdfd) by gencmd. DO NOT EDIT.
+// Code generated from compute.openapi3.json (proto commit e7cd7772eaa4f55f48d35635f68858aa405ffe4f) by gencmd. DO NOT EDIT.
 
 package compute
 
@@ -18,27 +18,27 @@ type InstancesService struct {
 	t *transport.Transport
 }
 
-// AssignIP calls POST /v3alpha1/compute/instances/{instance_id}/assign-ip.
+// AssignIP calls POST /v3alpha1/compute/instances/{instanceId}/assign-ip.
 // The API returns no payload for this call.
 func (s *InstancesService) AssignIP(ctx context.Context, instanceID string, req AssignIPToInstanceRequest, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/assign-ip", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/assign-ip", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		AssignIPToInstanceRequest
 		transport.Scope
 	}{req, sc}, nil)
 }
 
-// AttachVolume calls POST /v3alpha1/compute/instances/{instance_id}/attach-volume.
+// AttachVolume calls POST /v3alpha1/compute/instances/{instanceId}/attach-volume.
 // The API returns no payload for this call.
 func (s *InstancesService) AttachVolume(ctx context.Context, instanceID string, req AttachVolumeToInstanceRequest, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/attach-volume", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/attach-volume", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		AttachVolumeToInstanceRequest
 		transport.Scope
 	}{req, sc}, nil)
@@ -62,7 +62,7 @@ func (s *InstancesService) Create(ctx context.Context, req CreateInstanceRequest
 	return out.V, nil
 }
 
-// CreateConsole calls PUT /v3alpha1/compute/instances/{instance_id}/console.
+// CreateConsole calls PUT /v3alpha1/compute/instances/{instanceId}/console.
 func (s *InstancesService) CreateConsole(ctx context.Context, instanceID string, req CreateInstanceConsoleRequest, opts ...api.CallOption) (*InstanceConsole, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
@@ -71,7 +71,7 @@ func (s *InstancesService) CreateConsole(ctx context.Context, instanceID string,
 	var out struct {
 		V *InstanceConsole `json:"console"`
 	}
-	if err := s.t.Do(ctx, "PUT", strings.Replace("/v3alpha1/compute/instances/{instance_id}/console", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	if err := s.t.Do(ctx, "PUT", strings.Replace("/v3alpha1/compute/instances/{instanceId}/console", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		CreateInstanceConsoleRequest
 		transport.Scope
 	}{req, sc}, &out); err != nil {
@@ -83,7 +83,7 @@ func (s *InstancesService) CreateConsole(ctx context.Context, instanceID string,
 	return out.V, nil
 }
 
-// Delete calls DELETE /v3alpha1/compute/instances/{instance_id}.
+// Delete calls DELETE /v3alpha1/compute/instances/{instanceId}.
 func (s *InstancesService) Delete(ctx context.Context, instanceID string, opts ...api.CallOption) (*Instance, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
@@ -92,7 +92,7 @@ func (s *InstancesService) Delete(ctx context.Context, instanceID string, opts .
 	var out struct {
 		V *Instance `json:"instance"`
 	}
-	if err := s.t.Do(ctx, "DELETE", strings.Replace("/v3alpha1/compute/instances/{instance_id}", "{instance_id}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
+	if err := s.t.Do(ctx, "DELETE", strings.Replace("/v3alpha1/compute/instances/{instanceId}", "{instanceId}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
 		return nil, err
 	}
 	if out.V == nil {
@@ -101,69 +101,69 @@ func (s *InstancesService) Delete(ctx context.Context, instanceID string, opts .
 	return out.V, nil
 }
 
-// DeleteConsole calls DELETE /v3alpha1/compute/instances/{instance_id}/console.
+// DeleteConsole calls DELETE /v3alpha1/compute/instances/{instanceId}/console.
 // The API returns no payload for this call.
 func (s *InstancesService) DeleteConsole(ctx context.Context, instanceID string, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "DELETE", strings.Replace("/v3alpha1/compute/instances/{instance_id}/console", "{instance_id}", url.PathEscape(instanceID), 1), sc.Query(), nil, nil)
+	return s.t.Do(ctx, "DELETE", strings.Replace("/v3alpha1/compute/instances/{instanceId}/console", "{instanceId}", url.PathEscape(instanceID), 1), sc.Query(), nil, nil)
 }
 
-// DetachVolume calls POST /v3alpha1/compute/instances/{instance_id}/detach-volume.
+// DetachVolume calls POST /v3alpha1/compute/instances/{instanceId}/detach-volume.
 // The API returns no payload for this call.
 func (s *InstancesService) DetachVolume(ctx context.Context, instanceID string, req DetachVolumeFromInstanceRequest, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/detach-volume", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/detach-volume", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		DetachVolumeFromInstanceRequest
 		transport.Scope
 	}{req, sc}, nil)
 }
 
-// DisableRecoveryMode calls DELETE /v3alpha1/compute/instances/{instance_id}/recovery.
+// DisableRecoveryMode calls DELETE /v3alpha1/compute/instances/{instanceId}/recovery.
 func (s *InstancesService) DisableRecoveryMode(ctx context.Context, instanceID string, opts ...api.CallOption) (*InstanceRecoveryMode, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return nil, err
 	}
 	var out struct {
-		V *InstanceRecoveryMode `json:"recovery_mode"`
+		V *InstanceRecoveryMode `json:"recoveryMode"`
 	}
-	if err := s.t.Do(ctx, "DELETE", strings.Replace("/v3alpha1/compute/instances/{instance_id}/recovery", "{instance_id}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
+	if err := s.t.Do(ctx, "DELETE", strings.Replace("/v3alpha1/compute/instances/{instanceId}/recovery", "{instanceId}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
 		return nil, err
 	}
 	if out.V == nil {
-		return nil, errors.New("civo: DisableRecoveryMode response has no \"recovery_mode\" field")
+		return nil, errors.New("civo: DisableRecoveryMode response has no \"recoveryMode\" field")
 	}
 	return out.V, nil
 }
 
-// EnableRecoveryMode calls PUT /v3alpha1/compute/instances/{instance_id}/recovery.
+// EnableRecoveryMode calls PUT /v3alpha1/compute/instances/{instanceId}/recovery.
 func (s *InstancesService) EnableRecoveryMode(ctx context.Context, instanceID string, req EnableInstanceRecoveryModeRequest, opts ...api.CallOption) (*InstanceRecoveryMode, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return nil, err
 	}
 	var out struct {
-		V *InstanceRecoveryMode `json:"recovery_mode"`
+		V *InstanceRecoveryMode `json:"recoveryMode"`
 	}
-	if err := s.t.Do(ctx, "PUT", strings.Replace("/v3alpha1/compute/instances/{instance_id}/recovery", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	if err := s.t.Do(ctx, "PUT", strings.Replace("/v3alpha1/compute/instances/{instanceId}/recovery", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		EnableInstanceRecoveryModeRequest
 		transport.Scope
 	}{req, sc}, &out); err != nil {
 		return nil, err
 	}
 	if out.V == nil {
-		return nil, errors.New("civo: EnableRecoveryMode response has no \"recovery_mode\" field")
+		return nil, errors.New("civo: EnableRecoveryMode response has no \"recoveryMode\" field")
 	}
 	return out.V, nil
 }
 
-// ExpandRootDisk calls POST /v3alpha1/compute/instances/{instance_id}/expand-root-disk.
+// ExpandRootDisk calls POST /v3alpha1/compute/instances/{instanceId}/expand-root-disk.
 func (s *InstancesService) ExpandRootDisk(ctx context.Context, instanceID string, req ExpandInstanceRootDiskRequest, opts ...api.CallOption) (*Instance, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
@@ -172,7 +172,7 @@ func (s *InstancesService) ExpandRootDisk(ctx context.Context, instanceID string
 	var out struct {
 		V *Instance `json:"instance"`
 	}
-	if err := s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/expand-root-disk", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	if err := s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/expand-root-disk", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		ExpandInstanceRootDiskRequest
 		transport.Scope
 	}{req, sc}, &out); err != nil {
@@ -184,7 +184,7 @@ func (s *InstancesService) ExpandRootDisk(ctx context.Context, instanceID string
 	return out.V, nil
 }
 
-// Get calls GET /v3alpha1/compute/instances/{instance_id}.
+// Get calls GET /v3alpha1/compute/instances/{instanceId}.
 func (s *InstancesService) Get(ctx context.Context, instanceID string, opts ...api.CallOption) (*Instance, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
@@ -193,7 +193,7 @@ func (s *InstancesService) Get(ctx context.Context, instanceID string, opts ...a
 	var out struct {
 		V *Instance `json:"instance"`
 	}
-	if err := s.t.Do(ctx, "GET", strings.Replace("/v3alpha1/compute/instances/{instance_id}", "{instance_id}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
+	if err := s.t.Do(ctx, "GET", strings.Replace("/v3alpha1/compute/instances/{instanceId}", "{instanceId}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
 		return nil, err
 	}
 	if out.V == nil {
@@ -202,7 +202,7 @@ func (s *InstancesService) Get(ctx context.Context, instanceID string, opts ...a
 	return out.V, nil
 }
 
-// GetConsole calls GET /v3alpha1/compute/instances/{instance_id}/console.
+// GetConsole calls GET /v3alpha1/compute/instances/{instanceId}/console.
 func (s *InstancesService) GetConsole(ctx context.Context, instanceID string, opts ...api.CallOption) (*InstanceConsole, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
@@ -211,7 +211,7 @@ func (s *InstancesService) GetConsole(ctx context.Context, instanceID string, op
 	var out struct {
 		V *InstanceConsole `json:"console"`
 	}
-	if err := s.t.Do(ctx, "GET", strings.Replace("/v3alpha1/compute/instances/{instance_id}/console", "{instance_id}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
+	if err := s.t.Do(ctx, "GET", strings.Replace("/v3alpha1/compute/instances/{instanceId}/console", "{instanceId}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
 		return nil, err
 	}
 	if out.V == nil {
@@ -220,32 +220,32 @@ func (s *InstancesService) GetConsole(ctx context.Context, instanceID string, op
 	return out.V, nil
 }
 
-// GetRecoveryMode calls GET /v3alpha1/compute/instances/{instance_id}/recovery.
+// GetRecoveryMode calls GET /v3alpha1/compute/instances/{instanceId}/recovery.
 func (s *InstancesService) GetRecoveryMode(ctx context.Context, instanceID string, opts ...api.CallOption) (*InstanceRecoveryMode, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return nil, err
 	}
 	var out struct {
-		V *InstanceRecoveryMode `json:"recovery_mode"`
+		V *InstanceRecoveryMode `json:"recoveryMode"`
 	}
-	if err := s.t.Do(ctx, "GET", strings.Replace("/v3alpha1/compute/instances/{instance_id}/recovery", "{instance_id}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
+	if err := s.t.Do(ctx, "GET", strings.Replace("/v3alpha1/compute/instances/{instanceId}/recovery", "{instanceId}", url.PathEscape(instanceID), 1), sc.Query(), nil, &out); err != nil {
 		return nil, err
 	}
 	if out.V == nil {
-		return nil, errors.New("civo: GetRecoveryMode response has no \"recovery_mode\" field")
+		return nil, errors.New("civo: GetRecoveryMode response has no \"recoveryMode\" field")
 	}
 	return out.V, nil
 }
 
-// HardReboot calls POST /v3alpha1/compute/instances/{instance_id}/reboot_hard.
+// HardReboot calls POST /v3alpha1/compute/instances/{instanceId}/reboot_hard.
 // The API returns no payload for this call.
 func (s *InstancesService) HardReboot(ctx context.Context, instanceID string, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/reboot_hard", "{instance_id}", url.PathEscape(instanceID), 1), nil, sc, nil)
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/reboot_hard", "{instanceId}", url.PathEscape(instanceID), 1), nil, sc, nil)
 }
 
 // ListInstancesRequest selects what List returns.
@@ -262,7 +262,7 @@ func (s *InstancesService) List(ctx context.Context, req ListInstancesRequest, o
 		q.Set("pagination.page", fmt.Sprint(req.Page.Page))
 	}
 	if req.Page.PerPage > 0 {
-		q.Set("pagination.per_page", fmt.Sprint(req.Page.PerPage))
+		q.Set("pagination.perPage", fmt.Sprint(req.Page.PerPage))
 	}
 	var out ListInstancesResponse
 	if err := s.t.Do(ctx, "GET", "/v3alpha1/compute/instances", q, nil, &out); err != nil {
@@ -284,7 +284,7 @@ func (s *InstancesService) All(ctx context.Context, req ListInstancesRequest, op
 	})
 }
 
-// Resize calls POST /v3alpha1/compute/instances/{instance_id}/resize.
+// Resize calls POST /v3alpha1/compute/instances/{instanceId}/resize.
 func (s *InstancesService) Resize(ctx context.Context, instanceID string, req ResizeInstanceRequest, opts ...api.CallOption) (*Instance, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
@@ -293,7 +293,7 @@ func (s *InstancesService) Resize(ctx context.Context, instanceID string, req Re
 	var out struct {
 		V *Instance `json:"instance"`
 	}
-	if err := s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/resize", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	if err := s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/resize", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		ResizeInstanceRequest
 		transport.Scope
 	}{req, sc}, &out); err != nil {
@@ -305,47 +305,47 @@ func (s *InstancesService) Resize(ctx context.Context, instanceID string, req Re
 	return out.V, nil
 }
 
-// SoftReboot calls POST /v3alpha1/compute/instances/{instance_id}/reboot_soft.
+// SoftReboot calls POST /v3alpha1/compute/instances/{instanceId}/reboot_soft.
 // The API returns no payload for this call.
 func (s *InstancesService) SoftReboot(ctx context.Context, instanceID string, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/reboot_soft", "{instance_id}", url.PathEscape(instanceID), 1), nil, sc, nil)
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/reboot_soft", "{instanceId}", url.PathEscape(instanceID), 1), nil, sc, nil)
 }
 
-// Start calls POST /v3alpha1/compute/instances/{instance_id}/start.
+// Start calls POST /v3alpha1/compute/instances/{instanceId}/start.
 // The API returns no payload for this call.
 func (s *InstancesService) Start(ctx context.Context, instanceID string, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/start", "{instance_id}", url.PathEscape(instanceID), 1), nil, sc, nil)
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/start", "{instanceId}", url.PathEscape(instanceID), 1), nil, sc, nil)
 }
 
-// Stop calls POST /v3alpha1/compute/instances/{instance_id}/stop.
+// Stop calls POST /v3alpha1/compute/instances/{instanceId}/stop.
 // The API returns no payload for this call.
 func (s *InstancesService) Stop(ctx context.Context, instanceID string, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/stop", "{instance_id}", url.PathEscape(instanceID), 1), nil, sc, nil)
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/stop", "{instanceId}", url.PathEscape(instanceID), 1), nil, sc, nil)
 }
 
-// UnassignIP calls POST /v3alpha1/compute/instances/{instance_id}/unassign-ip.
+// UnassignIP calls POST /v3alpha1/compute/instances/{instanceId}/unassign-ip.
 // The API returns no payload for this call.
 func (s *InstancesService) UnassignIP(ctx context.Context, instanceID string, opts ...api.CallOption) error {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
 		return err
 	}
-	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instance_id}/unassign-ip", "{instance_id}", url.PathEscape(instanceID), 1), sc.Query(), nil, nil)
+	return s.t.Do(ctx, "POST", strings.Replace("/v3alpha1/compute/instances/{instanceId}/unassign-ip", "{instanceId}", url.PathEscape(instanceID), 1), sc.Query(), nil, nil)
 }
 
-// Update calls PUT /v3alpha1/compute/instances/{instance_id}.
+// Update calls PUT /v3alpha1/compute/instances/{instanceId}.
 func (s *InstancesService) Update(ctx context.Context, instanceID string, req UpdateInstanceRequest, opts ...api.CallOption) (*Instance, error) {
 	sc, err := transport.Resolve(s.t, opts)
 	if err != nil {
@@ -354,7 +354,7 @@ func (s *InstancesService) Update(ctx context.Context, instanceID string, req Up
 	var out struct {
 		V *Instance `json:"instance"`
 	}
-	if err := s.t.Do(ctx, "PUT", strings.Replace("/v3alpha1/compute/instances/{instance_id}", "{instance_id}", url.PathEscape(instanceID), 1), nil, struct {
+	if err := s.t.Do(ctx, "PUT", strings.Replace("/v3alpha1/compute/instances/{instanceId}", "{instanceId}", url.PathEscape(instanceID), 1), nil, struct {
 		UpdateInstanceRequest
 		transport.Scope
 	}{req, sc}, &out); err != nil {

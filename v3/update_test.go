@@ -24,14 +24,14 @@ func TestUpdateSendsExplicitFalse(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"public_ip_required":false`, `"notes":""`} {
+	for _, want := range []string{`"publicIpRequired":false`, `"notes":""`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body %s missing %s", body, want)
 		}
 	}
-	// Unset fields must stay off the wire: an empty placement_rule would
+	// Unset fields must stay off the wire: an empty placementRule would
 	// make the server wipe the instance's placement constraints.
-	for _, unset := range []string{"hostname", "placement_rule"} {
+	for _, unset := range []string{"hostname", "placementRule"} {
 		if strings.Contains(body, unset) {
 			t.Errorf("unset field %s sent: %s", unset, body)
 		}

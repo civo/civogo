@@ -3,10 +3,10 @@ package api
 // PageInfo is the pagination metadata returned by every v3 list endpoint.
 type PageInfo struct {
 	Page            int `json:"page"`
-	PerPage         int `json:"per_page"`
-	ItemsCount      int `json:"items_count"`
-	TotalItemsCount int `json:"total_items_count"`
-	TotalPages      int `json:"total_pages"`
+	PerPage         int `json:"perPage"`
+	ItemsCount      int `json:"itemsCount"`
+	TotalItemsCount int `json:"totalItemsCount"`
+	TotalPages      int `json:"totalPages"`
 }
 
 // PageParams selects a page of a list endpoint. The zero value asks for

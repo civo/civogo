@@ -34,12 +34,12 @@ func TestListInstancesMultiRegion(t *testing.T) {
 		if len(regions) != 2 || regions[0] != "lon1" || regions[1] != "fra1" {
 			t.Errorf("regions = %v", regions)
 		}
-		if got := r.URL.Query().Get("pagination.per_page"); got != "50" {
+		if got := r.URL.Query().Get("pagination.perPage"); got != "50" {
 			t.Errorf("per_page = %q", got)
 		}
 		fmt.Fprint(w, `{
 			"instances": [{"id": "i-1", "hostname": "a", "region": "lon1"}, {"id": "i-2", "hostname": "b", "region": "fra1"}],
-			"page_info": {"page": 1, "per_page": 50, "items_count": 2, "total_items_count": 2, "total_pages": 1}
+			"pageInfo": {"page": 1, "perPage": 50, "itemsCount": 2, "totalItemsCount": 2, "totalPages": 1}
 		}`)
 	})
 
@@ -62,7 +62,7 @@ func TestListInstancesUsesDefaultRegion(t *testing.T) {
 		if regions := r.URL.Query()["regions"]; len(regions) != 1 || regions[0] != "nyc1" {
 			t.Errorf("regions = %v", regions)
 		}
-		fmt.Fprint(w, `{"instances": [], "page_info": {"total_pages": 0}}`)
+		fmt.Fprint(w, `{"instances": [], "pageInfo": {"totalPages": 0}}`)
 	}, civogo.WithDefaultRegion("nyc1"))
 
 	if _, err := client.Compute.Instances.List(context.Background(), compute.ListInstancesRequest{}); err != nil {
@@ -77,7 +77,7 @@ func TestAllPaginatesLazily(t *testing.T) {
 			"1": `[{"id": "i-1"}, {"id": "i-2"}]`,
 			"2": `[{"id": "i-3"}]`,
 		}[page]
-		fmt.Fprintf(w, `{"instances": %s, "page_info": {"page": %s, "total_pages": 2}}`, items, page)
+		fmt.Fprintf(w, `{"instances": %s, "pageInfo": {"page": %s, "totalPages": 2}}`, items, page)
 	}, civogo.WithDefaultRegion("lon1"))
 
 	var ids []string
@@ -118,7 +118,7 @@ func TestCreateInstanceMergesScopeIntoBody(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body["region"] != "fra1" || body["account_id"] != "acc-1" || body["hostname"] != "web-1" || len(body) != 3 {
+		if body["region"] != "fra1" || body["accountId"] != "acc-1" || body["hostname"] != "web-1" || len(body) != 3 {
 			t.Errorf("body = %v", body)
 		}
 		fmt.Fprint(w, `{"instances": [{"id": "i-new", "region": "fra1"}]}`)

@@ -14,7 +14,7 @@ import (
 
 func TestClientIsConcurrencySafe(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"instance": {"id": "i-1"}, "instances": [], "page_info": {"total_pages": 1}}`)
+		fmt.Fprint(w, `{"instance": {"id": "i-1"}, "instances": [], "pageInfo": {"totalPages": 1}}`)
 	}, civogo.WithDefaultRegion("lon1"))
 
 	var wg sync.WaitGroup
@@ -44,7 +44,7 @@ func TestClientIsConcurrencySafe(t *testing.T) {
 
 func TestAllIteratorIsReusableConcurrently(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"instances": [{"id": "i-1"}], "page_info": {"total_pages": 2}}`)
+		fmt.Fprint(w, `{"instances": [{"id": "i-1"}], "pageInfo": {"totalPages": 2}}`)
 	})
 	seq := client.Compute.Instances.All(context.Background(), compute.ListInstancesRequest{})
 

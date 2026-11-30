@@ -72,3 +72,18 @@ func TestFieldTypeNullable(t *testing.T) {
 		}
 	}
 }
+
+func TestGoName(t *testing.T) {
+	for in, want := range map[string]string{
+		"publicIpRequired":   "PublicIPRequired",
+		"reservedIpv4":       "ReservedIPv4",
+		"diskGb":             "DiskGB",
+		"instanceId":         "InstanceID",
+		"public_ip_required": "PublicIPRequired",
+		"INSTANCE_NOT_FOUND": "InstanceNotFound",
+	} {
+		if got := goName(in); got != want {
+			t.Errorf("goName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -179,7 +179,7 @@ func decodeError(httpStatus int, body []byte) *api.Error {
 // sent as query parameters, or merged into the JSON body.
 type Scope struct {
 	Region    string `json:"region,omitempty"`
-	AccountID string `json:"account_id,omitempty"`
+	AccountID string `json:"accountId,omitempty"`
 }
 
 // Query renders the scope as URL query values.
@@ -189,7 +189,7 @@ func (s Scope) Query() url.Values {
 		q.Set("region", s.Region)
 	}
 	if s.AccountID != "" {
-		q.Set("account_id", s.AccountID)
+		q.Set("accountId", s.AccountID)
 	}
 	return q
 }
@@ -217,7 +217,7 @@ func ListQuery(t *Transport, opts []api.CallOption) url.Values {
 		q["regions"] = p.Regions
 	}
 	if p.AccountID != "" {
-		q.Set("account_id", p.AccountID)
+		q.Set("accountId", p.AccountID)
 	}
 	return q
 }

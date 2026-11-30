@@ -71,8 +71,8 @@ emits only those schemas. `v1PageInfo` maps to `api.PageInfo`;
 - **Names**: `v3alpha1Instance` → `Instance`; grpc-gateway body types
   `ComputeServiceUpdateInstanceBody` → `UpdateInstanceRequest`.
 - **Enums**: a named string type plus constants (`InstanceStatusActive`).
-- **Fields**: Go-cased names (`public_ip_required` → `PublicIPRequired`,
-  using the `initialisms` map), JSON tag with the proto name and
+- **Fields**: Go-cased names (`publicIpRequired` → `PublicIPRequired`,
+  using the `initialisms` map), JSON tag with the spec's (protojson, camelCase) name and
   `omitempty`, doc comment from the proto description.
 - **Scalars**: string → `string` (date-time → `time.Time`),
   integer → `int`/`int64`, number → `float64`, boolean → `bool`,
@@ -90,10 +90,10 @@ emits only those schemas. `v1PageInfo` maps to `api.PageInfo`;
 
 Every method ends in `opts ...api.CallOption`. `api.WithRegion` and
 `api.WithAccountID` scope the call, with the client's default region as
-fallback, so `region` and `account_id` are never fields of a generated
+fallback, so `region` and `accountId` are never fields of a generated
 request type. Each operation becomes one of three shapes:
 
-- **Simple call**: no body, or a body with only `region`/`account_id`
+- **Simple call**: no body, or a body with only `region`/`accountId`
   (Get, Delete, Start, Stop, …). Signature `(ctx, id, opts...)`. The
   scope is sent as query parameters, or as the JSON body for POSTs that
   declare one. More than one `WithRegion` is an error.
@@ -106,7 +106,7 @@ request type. Each operation becomes one of three shapes:
   `List` 100 items at a time until `total_pages`. Every `WithRegion` is
   sent as `regions`.
 
-Path parameters (`{instance_id}`) become string arguments, escaped into
+Path parameters (`{instanceId}`) become string arguments, escaped into
 the path. Responses are unwrapped: a wrapper with a single field
 (`{"instance": {...}}`) returns `*Instance`, and a response missing that
 field is an error; a list field returns `[]Instance`; an empty response
@@ -134,18 +134,18 @@ written to `<file>.broken` and the generator exits non-zero.
 These hold for Compute today and are the first things to revisit when
 adding a service:
 
-- A List takes exactly the `regions`, `account_id` and `pagination.*`
-  query parameters and no path parameters, and returns one array field
-  plus `page_info`; one List per service. Every other operation takes
-  `region` and `account_id`, as query parameters when it has no body or
+- A List takes exactly the `regions`, `accountId`, `pagination.page` and
+  `pagination.perPage` query parameters and no path parameters, and
+  returns one array field plus `pageInfo`; one List per service. Every other operation takes
+  `region` and `accountId`, as query parameters when it has no body or
   as body properties when it has one, and nothing else in the query. Only
   path and query parameters exist. Anything else aborts generation rather
   than being silently dropped.
 - A request body schema is used by one operation only: its `region` and
-  `account_id` are dropped from the generated type.
+  `accountId` are dropped from the generated type.
 - An operation is a list only if its name starts with `List`.
 - A body is "simple" only if all its properties are `region` or
-  `account_id`.
+  `accountId`.
 - The reasons schema name (`v3alpha1ErrorReason`) is hardcoded; an API on
   another proto version needs it derived from the spec.
 - A `$ref` to an undefined schema aborts generation.
