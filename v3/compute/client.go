@@ -1,4 +1,4 @@
-// Code generated from compute.openapi3.json (proto commit e7cd7772eaa4f55f48d35635f68858aa405ffe4f) by gencmd. DO NOT EDIT.
+// Code generated from compute.openapi3.json (proto commit 4ed7e0dd6c43a8d531db94964db26f8a2f067bfb) by gencmd. DO NOT EDIT.
 
 // Package compute is the client for the Civo Compute v3 API.
 package compute
