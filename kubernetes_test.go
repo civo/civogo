@@ -1,6 +1,8 @@
 package civogo
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -142,48 +144,89 @@ func TestListKubernetesClusters(t *testing.T) {
 	}
 }
 
-func TestFindKubernetesCluster(t *testing.T) {
-	client, server, _ := NewClientForTesting(map[string]string{
-		"/v2/kubernetes/clusters": `{"page":1,"per_page":20,"pages":1,"items":[
-			{ "id": "69a23478-a89e-41d2-97b1-6f4c341cee70", "name": "your-first-cluster-name", "version": "2", "status": "ACTIVE", "ready": true, "num_target_nodes": 1, "target_nodes_size": "g2.xsmall", "built_at": "2019-09-23T13:04:23.000+01:00", "kubeconfig": "YAML_VERSION_OF_KUBECONFIG_HERE\n", "kubernetes_version": "0.8.1", "api_endpoint": "https://your.cluster.ip.address:6443", "dns_entry": "69a23478-a89e-41d2-97b1-6f4c341cee70.k8s.civo.com", "tags": [], "created_at": "2019-09-23T13:02:59.000+01:00", "firewall_id": "42118911-44c2-4cab-ad77-bcae062815b3", "instances": [{ "hostname": "kube-master-HEXDIGITS", "size": "g2.xsmall", "region": "lon1", "created_at": "2019-09-23T13:03:00.000+01:00", "status": "ACTIVE", "firewall_id": "5f0ba9ed-5ca7-4e14-9a09-449a84196d64", "public_ip": "your.cluster.ip.address", "tags": ["civo-kubernetes:installed", "civo-kubernetes:master"] }], "installed_applications": [{ "application": "Traefik", "title": null, "version": "(default)", "dependencies": null, "maintainer": "@Rancher_Labs", "description": "A reverse proxy/load-balancer that's easy, dynamic, automatic, fast, full-featured, open source, production proven and provides metrics.", "post_install": "Some documentation here\n", "installed": true, "url": "https://traefik.io", "category": "architecture", "updated_at": "2019-09-23T13:02:59.000+01:00", "image_url": "https://api.civo.com/k3s-marketplace/traefik.png", "plan": null, "configuration": {} }] },
-			{ "id": "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa", "name": "your-second-cluster-name", "version": "2", "status": "ACTIVE", "ready": true, "num_target_nodes": 1, "target_nodes_size": "g2.xsmall", "built_at": "2019-09-23T13:04:23.000+01:00", "kubeconfig": "YAML_VERSION_OF_KUBECONFIG_HERE\n", "kubernetes_version": "0.8.1", "api_endpoint": "https://your.cluster.ip.address:6443", "dns_entry": "69a23478-a89e-41d2-97b1-6f4c341cee70.k8s.civo.com", "tags": [], "created_at": "2019-09-23T13:02:59.000+01:00", "firewall_id": "42118911-44c2-4cab-ad77-bcae062815b3", "instances": [{ "hostname": "kube-master-HEXDIGITS", "size": "g2.xsmall", "region": "lon1", "created_at": "2019-09-23T13:03:00.000+01:00", "status": "ACTIVE", "firewall_id": "5f0ba9ed-5ca7-4e14-9a09-449a84196d64", "public_ip": "your.cluster.ip.address", "tags": ["civo-kubernetes:installed", "civo-kubernetes:master"] }], "installed_applications": [{ "application": "Traefik", "title": null, "version": "(default)", "dependencies": null, "maintainer": "@Rancher_Labs", "description": "A reverse proxy/load-balancer that's easy, dynamic, automatic, fast, full-featured, open source, production proven and provides metrics.", "post_install": "Some documentation here\n", "installed": true, "url": "https://traefik.io", "category": "architecture", "updated_at": "2019-09-23T13:02:59.000+01:00", "image_url": "https://api.civo.com/k3s-marketplace/traefik.png", "plan": null, "configuration": {} }] }
-		]}`,
+// newClientForTestingExactPaths is like NewClientForTesting but matches request
+// paths exactly, so /v2/kubernetes/clusters and /v2/kubernetes/clusters/<id> get
+// their own responses. It also counts the requests per path.
+func newClientForTestingExactPaths(t *testing.T, responses map[string]string) (*Client, *httptest.Server, map[string]int) {
+	t.Helper()
+	calls := map[string]int{}
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		calls[req.URL.Path]++
+		body, ok := responses[req.URL.Path]
+		if !ok {
+			rw.WriteHeader(http.StatusNotFound)
+			rw.Write([]byte(`{"code":"not_found","reason":"no such path in test"}`))
+			return
+		}
+		rw.Write([]byte(body))
+	}))
+	client, err := NewClientForTestingWithServer(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, server, calls
+}
+
+// testClusterJSON is a minimal cluster as the API returns it.
+func testClusterJSON(id, name, kubeconfig string) string {
+	return `{"id": "` + id + `", "name": "` + name + `", "status": "ACTIVE", "ready": true, "kubeconfig": ` + kubeconfig + `}`
+}
+
+// newFindKubernetesClusterServer answers like the API does since the list
+// endpoint stopped returning kubeconfigs: the list has no kubeconfig, each
+// single-cluster GET has one.
+func newFindKubernetesClusterServer(t *testing.T) (*Client, *httptest.Server, map[string]int) {
+	t.Helper()
+	const first = "69a23478-a89e-41d2-97b1-6f4c341cee70"
+	const second = "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa"
+	return newClientForTestingExactPaths(t, map[string]string{
+		"/v2/kubernetes/clusters": `{"page":1,"per_page":20,"pages":1,"items":[` +
+			testClusterJSON(first, "your-first-cluster-name", "null") + `,` +
+			testClusterJSON(second, "your-second-cluster-name", "null") + `]}`,
+		"/v2/kubernetes/clusters/" + first:  testClusterJSON(first, "your-first-cluster-name", `"KUBECONFIG_OF_FIRST\n"`),
+		"/v2/kubernetes/clusters/" + second: testClusterJSON(second, "your-second-cluster-name", `"KUBECONFIG_OF_SECOND\n"`),
 	})
+}
+
+func TestFindKubernetesCluster(t *testing.T) {
+	client, server, calls := newFindKubernetesClusterServer(t)
 	defer server.Close()
 
-	got, _ := client.FindKubernetesCluster("69a23478")
-	if got.ID != "69a23478-a89e-41d2-97b1-6f4c341cee70" {
-		t.Errorf("Expected %s, got %s", "69a23478-a89e-41d2-97b1-6f4c341cee70", got.ID)
+	tests := []struct {
+		search         string
+		wantID         string
+		wantKubeConfig string
+	}{
+		{search: "69a23478", wantID: "69a23478-a89e-41d2-97b1-6f4c341cee70", wantKubeConfig: "KUBECONFIG_OF_FIRST\n"},
+		{search: "d1cd0b71", wantID: "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa", wantKubeConfig: "KUBECONFIG_OF_SECOND\n"},
+		{search: "first", wantID: "69a23478-a89e-41d2-97b1-6f4c341cee70", wantKubeConfig: "KUBECONFIG_OF_FIRST\n"},
+		{search: "YOUR-FIRST-CLUSTER-NAME", wantID: "69a23478-a89e-41d2-97b1-6f4c341cee70", wantKubeConfig: "KUBECONFIG_OF_FIRST\n"},
+		{search: "second", wantID: "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa", wantKubeConfig: "KUBECONFIG_OF_SECOND\n"},
 	}
-
-	got, _ = client.FindKubernetesCluster("d1cd0b71")
-	if got.ID != "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa" {
-		t.Errorf("Expected %s, got %s", "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa", got.ID)
+	for _, tt := range tests {
+		got, err := client.FindKubernetesCluster(tt.search)
+		if err != nil {
+			t.Fatalf("FindKubernetesCluster(%q) error: %v", tt.search, err)
+		}
+		if got.ID != tt.wantID {
+			t.Errorf("FindKubernetesCluster(%q) ID = %s, want %s", tt.search, got.ID, tt.wantID)
+		}
+		if got.KubeConfig != tt.wantKubeConfig {
+			t.Errorf("FindKubernetesCluster(%q) KubeConfig = %q, want %q (fetched from the single-cluster endpoint)", tt.search, got.KubeConfig, tt.wantKubeConfig)
+		}
 	}
-
-	got, _ = client.FindKubernetesCluster("first")
-	if got.ID != "69a23478-a89e-41d2-97b1-6f4c341cee70" {
-		t.Errorf("Expected %s, got %s", "69a23478-a89e-41d2-97b1-6f4c341cee70", got.ID)
-	}
-
-	got, _ = client.FindKubernetesCluster("YOUR-FIRST-CLUSTER-NAME")
-	if got.ID != "69a23478-a89e-41d2-97b1-6f4c341cee70" {
-		t.Errorf("Expected %s, got %s", "69a23478-a89e-41d2-97b1-6f4c341cee70", got.ID)
-	}
-
-	got, _ = client.FindKubernetesCluster("second")
-	if got.ID != "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa" {
-		t.Errorf("Expected %s, got %s", "d1cd0b71-5da1-492e-9d0d-a46ccdaae2fa", got.ID)
+	if calls["/v2/kubernetes/clusters/69a23478-a89e-41d2-97b1-6f4c341cee70"] != 3 {
+		t.Errorf("expected 3 single-cluster GETs for the first cluster, got %d", calls["/v2/kubernetes/clusters/69a23478-a89e-41d2-97b1-6f4c341cee70"])
 	}
 
 	_, err := client.FindKubernetesCluster("cluster")
-	if err.Error() != "MultipleMatchesError: unable to find cluster because there were multiple matches" {
-		t.Errorf("Expected %s, got %s", "unable to find cluster because there were multiple matches", err.Error())
+	if err == nil || err.Error() != "MultipleMatchesError: unable to find cluster because there were multiple matches" {
+		t.Errorf("Expected %s, got %v", "unable to find cluster because there were multiple matches", err)
 	}
 
 	_, err = client.FindKubernetesCluster("missing")
-	if err.Error() != "ZeroMatchesError: unable to find missing, zero matches" {
-		t.Errorf("Expected %s, got %s", "unable to find missing, zero matches", err.Error())
+	if err == nil || err.Error() != "ZeroMatchesError: unable to find missing, zero matches" {
+		t.Errorf("Expected %s, got %v", "unable to find missing, zero matches", err)
 	}
 }
 

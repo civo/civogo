@@ -241,7 +241,9 @@ func (c *Client) FindKubernetesCluster(search string) (*KubernetesCluster, error
 	}
 
 	if exactMatch || partialMatchesCount == 1 {
-		return &result, nil
+		// The list endpoint no longer returns the kubeconfig, so fetch the
+		// matched cluster on its own to get it.
+		return c.GetKubernetesCluster(result.ID)
 	} else if partialMatchesCount > 1 {
 		err := fmt.Errorf("unable to find %s because there were multiple matches", search)
 		return nil, MultipleMatchesError.wrap(err)
