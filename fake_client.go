@@ -50,6 +50,7 @@ type Clienter interface {
 	CreateDNSDomain(name string) (*DNSDomain, error)
 	GetDNSDomain(name string) (*DNSDomain, error)
 	UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, error)
+	VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error)
 	DeleteDNSDomain(d *DNSDomain) (*SimpleResponse, error)
 	CreateDNSRecord(domainID string, r *DNSRecordConfig) (*DNSRecord, error)
 	ListDNSRecords(dnsDomainID string) ([]DNSRecord, error)
@@ -354,6 +355,22 @@ func (c *FakeClient) UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, err
 		if domain.Name == d.Name {
 			c.Domains[i] = *d
 			return d, nil
+		}
+	}
+
+	return nil, ErrDNSDomainNotFound
+}
+
+// VerifyDNSDomain implemented in a fake way for automated tests
+func (c *FakeClient) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
+	for i, domain := range c.Domains {
+		if domain.ID == d.ID {
+			now := time.Now().UTC()
+			c.Domains[i].Verified = true
+			c.Domains[i].VerifiedAt = &now
+			c.Domains[i].VerificationRecordName = ""
+			c.Domains[i].VerificationRecordValue = ""
+			return &c.Domains[i], nil
 		}
 	}
 

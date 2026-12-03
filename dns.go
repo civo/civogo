@@ -18,6 +18,18 @@ type DNSDomain struct {
 
 	// The Name of the domain
 	Name string `json:"name"`
+
+	// Verified is false while the account has not yet proved it owns the domain
+	Verified bool `json:"verified"`
+
+	// VerifiedAt is when the domain was verified; nil for pending and legacy domains
+	VerifiedAt *time.Time `json:"verified_at,omitempty"`
+
+	// VerificationRecordName is the TXT record to publish to verify the domain; set only while pending
+	VerificationRecordName string `json:"verification_record_name,omitempty"`
+
+	// VerificationRecordValue is the value of the TXT record to publish; set only while pending
+	VerificationRecordValue string `json:"verification_record_value,omitempty"`
 }
 
 type dnsDomainConfig struct {
@@ -170,6 +182,22 @@ func (c *Client) UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, error) 
 	url := fmt.Sprintf("/v2/dns/%s", d.ID)
 	dc := &dnsDomainConfig{Name: name}
 	body, err := c.SendPutRequest(url, dc)
+	if err != nil {
+		return nil, decodeError(err)
+	}
+
+	var r = &DNSDomain{}
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(r); err != nil {
+		return nil, err
+	}
+
+	return r, nil
+}
+
+// VerifyDNSDomain checks the domain's ownership TXT record and marks it verified
+func (c *Client) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
+	url := fmt.Sprintf("/v2/dns/%s/verify", d.ID)
+	body, err := c.SendPostRequest(url, map[string]string{})
 	if err != nil {
 		return nil, decodeError(err)
 	}
