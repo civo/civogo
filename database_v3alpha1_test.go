@@ -454,32 +454,6 @@ func TestV3alpha1RegionIsLowercased(t *testing.T) {
 	}
 }
 
-func TestUpgradeDatabase(t *testing.T) {
-	client, server, _ := NewAdvancedClientForTesting([]ConfigAdvanceClientForTesting{
-		{
-			Method: "POST",
-			Value: []ValueAdvanceClientForTesting{
-				{
-					URL:          "/v3alpha1/databases/12345/upgrade",
-					RequestBody:  `{"validate_only":true,"region":"lon1"}`,
-					ResponseBody: `{"fromVersion": "2.7.0", "toVersion": "2.9.0", "databases": [{"id": "12345", "name": "app"}, {"id": "67890", "name": "analytics"}], "started": false}`,
-				},
-			},
-		},
-	})
-	defer server.Close()
-	client.Region = "LON1"
-
-	got, err := client.UpgradeDatabase("12345", &UpgradeDatabaseRequest{ValidateOnly: true})
-	if err != nil {
-		t.Fatalf("Request returned an error: %s", err)
-	}
-	expected := &DatabaseUpgrade{FromVersion: "2.7.0", ToVersion: "2.9.0", Started: false, Databases: []DatabaseUpgradeTarget{{ID: "12345", Name: "app"}, {ID: "67890", Name: "analytics"}}}
-	if !reflect.DeepEqual(got, expected) {
-		t.Errorf("Expected %+v, got %+v", expected, got)
-	}
-}
-
 func TestListDatabaseVersionsForNetwork(t *testing.T) {
 	seen := ""
 	client, server, _ := NewClientForTesting(map[string]string{
@@ -502,21 +476,6 @@ func TestListDatabaseVersionsForNetwork(t *testing.T) {
 	expected := map[string][]SupportedSoftwareVersion{"PostgreSQL": {{SoftwareVersion: "16"}, {SoftwareVersion: "17", Default: true}}}
 	if !reflect.DeepEqual(got, expected) {
 		t.Errorf("Expected %+v, got %+v", expected, got)
-	}
-}
-
-func TestGetDatabaseV3alpha1EngineFields(t *testing.T) {
-	client, server, _ := NewClientForTesting(map[string]string{
-		"/v3alpha1/databases/12345": `{"database": {"id": "12345", "engineVersion": "2.7.0", "upgradeAvailableTo": "2.9.0"}}`,
-	})
-	defer server.Close()
-
-	got, err := client.GetDatabaseV3alpha1("12345")
-	if err != nil {
-		t.Fatalf("Request returned an error: %s", err)
-	}
-	if got.EngineVersion != "2.7.0" || got.UpgradeAvailableTo != "2.9.0" {
-		t.Errorf("unexpected engine fields %+v", got)
 	}
 }
 
@@ -595,6 +554,72 @@ func TestGetDatabaseV3alpha1VersionUpgradeFields(t *testing.T) {
 	started := time.Date(2026, 10, 23, 15, 0, 0, 0, time.UTC)
 	if u == nil || u.Phase != "Upgrading" || u.FromVersion != "16" || u.TargetVersion != "17" || u.BackupName != "pre-upgrade-pg17" ||
 		u.StartedAt == nil || !u.StartedAt.Equal(started) || u.FinishedAt != nil {
+		t.Errorf("unexpected version upgrade %+v", u)
+	}
+}
+
+func TestUpgradeDatabaseVersionScheduled(t *testing.T) {
+	client, server, _ := NewAdvancedClientForTesting([]ConfigAdvanceClientForTesting{
+		{
+			Method: "POST",
+			Value: []ValueAdvanceClientForTesting{
+				{
+					URL:          "/v3alpha1/databases/12345/upgrade-version",
+					RequestBody:  `{"target_version":"18","scheduled_at":"2026-12-06T02:00:00Z","region":"lon1"}`,
+					ResponseBody: `{"fromVersion": "17", "toVersion": "18", "checks": [], "started": false, "backupName": "pre-upgrade-pg18", "scheduledAt": "2026-12-06T02:00:00Z"}`,
+				},
+			},
+		},
+	})
+	defer server.Close()
+	client.Region = "LON1"
+
+	at := time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC)
+	got, err := client.UpgradeDatabaseVersion("12345", &UpgradeDatabaseVersionRequest{TargetVersion: "18", ScheduledAt: &at})
+	if err != nil {
+		t.Fatalf("Request returned an error: %s", err)
+	}
+	if got.Started || got.ScheduledAt == nil || !got.ScheduledAt.Equal(at) || got.BackupName != "pre-upgrade-pg18" {
+		t.Errorf("unexpected response %+v", got)
+	}
+}
+
+func TestCancelDatabaseVersionUpgrade(t *testing.T) {
+	client, server, _ := NewAdvancedClientForTesting([]ConfigAdvanceClientForTesting{
+		{
+			Method: "DELETE",
+			Value: []ValueAdvanceClientForTesting{
+				{
+					URL:          "/v3alpha1/databases/12345/upgrade-version",
+					ResponseBody: `{"database": {"id": "12345", "softwareVersion": "17", "majorUpgradesAvailable": ["18"]}}`,
+				},
+			},
+		},
+	})
+	defer server.Close()
+
+	got, err := client.CancelDatabaseVersionUpgrade("12345")
+	if err != nil {
+		t.Fatalf("Request returned an error: %s", err)
+	}
+	if got.ID != "12345" || got.VersionUpgrade != nil {
+		t.Errorf("unexpected database %+v", got)
+	}
+}
+
+func TestGetDatabaseV3alpha1ScheduledVersionUpgrade(t *testing.T) {
+	client, server, _ := NewClientForTesting(map[string]string{
+		"/v3alpha1/databases/12345": `{"database": {"id": "12345", "versionUpgrade": {"phase": "Scheduled", "fromVersion": "17", "targetVersion": "18", "backupName": "pre-upgrade-pg18", "scheduledAt": "2026-12-06T02:00:00Z"}}}`,
+	})
+	defer server.Close()
+
+	got, err := client.GetDatabaseV3alpha1("12345")
+	if err != nil {
+		t.Fatalf("Request returned an error: %s", err)
+	}
+	u := got.VersionUpgrade
+	at := time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC)
+	if u == nil || u.Phase != "Scheduled" || u.TargetVersion != "18" || u.ScheduledAt == nil || !u.ScheduledAt.Equal(at) || u.StartedAt != nil {
 		t.Errorf("unexpected version upgrade %+v", u)
 	}
 }
