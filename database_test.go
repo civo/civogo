@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -46,33 +47,35 @@ func TestFindDatabase(t *testing.T) {
 				"id": "12345",
 				"name": "test-db"
 			  },
-				{
-					"id": "123456",
-					"name": "testing-db"
-				}
+			  {
+				"id": "123456",
+				"name": "testing-db"
+			  }
 			]
 		  }`,
 	})
 	defer server.Close()
 
-	// Exact Match
-	got, _ := client.FindDatabase("test-db")
+	// Exact match
+	got, err := client.FindDatabase("test-db")
+	if err != nil {
+		t.Fatalf("Expected no error for an exact match, got %v", err)
+	}
 	if got.ID != "12345" {
 		t.Errorf("Expected %s, got %s", "12345", got.ID)
 	}
 
-	// Multiple Match
-	_, err := client.FindDatabase("test")
-	if err.Error() != "MultipleMatchesError: unable to find test because there were multiple matches" {
-		t.Errorf("Expected %s, got %s", "unable to find volume test there were multiple matches", err.Error())
+	// Multiple matches: "test" partially matches both databases
+	_, err = client.FindDatabase("test")
+	if !errors.Is(err, MultipleMatchesError) {
+		t.Errorf("Expected MultipleMatchesError when several databases match, got %v", err)
 	}
 
-	// Zero Match
+	// Zero matches
 	_, err = client.FindDatabase("missing")
-	if err.Error() != "ZeroMatchesError: unable to find missing, zero matches" {
-		t.Errorf("Expected %s, got %s", "unable to find missing, zero matches", err.Error())
+	if !errors.Is(err, ZeroMatchesError) {
+		t.Errorf("Expected ZeroMatchesError when no database matches, got %v", err)
 	}
-
 }
 
 func TestNewDatabase(t *testing.T) {
