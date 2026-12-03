@@ -23,6 +23,45 @@ func TestDNSListDomains(t *testing.T) {
 	}
 }
 
+func TestDNSListDomainsVerification(t *testing.T) {
+	client, server, _ := NewClientForTesting(map[string]string{
+		"/v2/dns": `[{"id": "12345", "account_id": "1", "name": "example.com", "verified": true, "verified_at": "2026-12-01T10:00:00Z"}, {"id": "12346", "account_id": "1", "name": "example.net", "verified": false, "verification_record_name": "_civo-challenge.example.net", "verification_record_value": "civo-domain-verification=abc"}]`,
+	})
+	defer server.Close()
+	got, err := client.ListDNSDomains()
+
+	if err != nil {
+		t.Errorf("Request returned an error: %s", err)
+		return
+	}
+	verifiedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	expected := []DNSDomain{
+		{ID: "12345", AccountID: "1", Name: "example.com", Verified: true, VerifiedAt: &verifiedAt},
+		{ID: "12346", AccountID: "1", Name: "example.net", VerificationRecordName: "_civo-challenge.example.net", VerificationRecordValue: "civo-domain-verification=abc"},
+	}
+	if !reflect.DeepEqual(got, expected) {
+		t.Errorf("Expected %+v, got %+v", expected, got)
+	}
+}
+
+func TestVerifyDNSDomain(t *testing.T) {
+	client, server, _ := NewClientForTesting(map[string]string{
+		"/v2/dns/12345/verify": `{"id": "12345", "account_id": "1", "name": "example.com", "verified": true, "verified_at": "2026-12-01T10:00:00Z"}`,
+	})
+	defer server.Close()
+	got, err := client.VerifyDNSDomain(&DNSDomain{ID: "12345"})
+
+	if err != nil {
+		t.Errorf("Request returned an error: %s", err)
+		return
+	}
+	verifiedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	expected := &DNSDomain{ID: "12345", AccountID: "1", Name: "example.com", Verified: true, VerifiedAt: &verifiedAt}
+	if !reflect.DeepEqual(got, expected) {
+		t.Errorf("Expected %+v, got %+v", expected, got)
+	}
+}
+
 func TestFindDNSDomain(t *testing.T) {
 	client, server, _ := NewClientForTesting(map[string]string{
 		"/v2/dns": `[{"id": "12345", "account_id": "1", "name": "example.com"}, {"id": "12346", "account_id": "1", "name": "example.net"}]`,
