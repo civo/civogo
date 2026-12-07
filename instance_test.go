@@ -591,7 +591,8 @@ const netInstanceJSON = `{
 	"attached_volumes": [{"id": "vol-1"}],
 	"placement_rule": {"affinity_rules": [{"type": "anti", "exclusive": true, "tags": ["web"]}], "node_selector": {"zone": "a"}},
 	"network_bandwidth_limit": 100,
-	"allowed_ips": ["10.0.0.0/24"]
+	"allowed_ips": ["10.0.0.0/24"],
+	"volume_type": "ssd"
 }`
 
 var netInstance = Instance{
@@ -623,6 +624,7 @@ var netInstance = Instance{
 	},
 	NetworkBandwidthLimit: 100,
 	AllowedIPs:            []string{"10.0.0.0/24"},
+	VolumeType:            "ssd",
 }
 
 func netInstancePage(page, pages int, items string) string {
@@ -902,13 +904,13 @@ func TestInstanceRequests(t *testing.T) {
 		},
 		{
 			name:  "EnableRecoveryMode",
-			calls: []apiCall{{Method: "PUT", Path: "/v2/instances/inst-1/recovery", Response: `{"result":"success"}`}},
+			calls: []apiCall{{Method: "PUT", Path: "/v2/instances/inst-1/recovery", Query: url.Values{"region": {"TEST"}}, Response: `{"result":"success"}`}},
 			run:   func(c *Client) (any, error) { return c.EnableRecoveryMode("inst-1") },
 			want:  netSuccess,
 		},
 		{
 			name:  "DisableRecoveryMode",
-			calls: []apiCall{{Method: "DELETE", Path: "/v2/instances/inst-1/recovery", Response: `{"result":"success"}`}},
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/instances/inst-1/recovery", Query: url.Values{"region": {"TEST"}}, Response: `{"result":"success"}`}},
 			run:   func(c *Client) (any, error) { return c.DisableRecoveryMode("inst-1") },
 			want:  netSuccess,
 		},

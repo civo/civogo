@@ -325,6 +325,16 @@ func expectFakeSuccess(t *testing.T, resp *SimpleResponse, err error) {
 	}
 }
 
+func expectFakeFailed(t *testing.T, resp *SimpleResponse, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp == nil || resp.Result != "failed" {
+		t.Fatalf("expected a failed result, got %+v", resp)
+	}
+}
+
 func fakeClientNoErr(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -574,7 +584,8 @@ func TestFakeClientFirewalls(t *testing.T) {
 		t.Error("RenameFirewall on a missing firewall should fail")
 	}
 
-	_, _ = c.DeleteFirewall("missing")
+	resp, err = c.DeleteFirewall("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.Firewalls) != 1 {
 		t.Errorf("deleting a missing firewall changed the list: %+v", c.Firewalls)
 	}
@@ -620,12 +631,13 @@ func TestFakeClientFirewallRules(t *testing.T) {
 	_, err = c.FindFirewallRule("fw-3", "allow-http")
 	expectFakeErrIs(t, err, ZeroMatchesError)
 
-	_, _ = c.DeleteFirewallRule("fw-1", "missing")
+	resp, err := c.DeleteFirewallRule("fw-1", "missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.FirewallRules) != 2 {
 		t.Errorf("deleting a missing rule changed the list: %+v", c.FirewallRules)
 	}
 
-	resp, err := c.DeleteFirewallRule("fw-1", rule.ID)
+	resp, err = c.DeleteFirewallRule("fw-1", rule.ID)
 	expectFakeSuccess(t, resp, err)
 	if len(c.FirewallRules) != 1 || c.FirewallRules[0].ID != "allow-http" {
 		t.Errorf("rule not removed: %+v", c.FirewallRules)
@@ -659,9 +671,7 @@ func TestFakeClientInstances(t *testing.T) {
 	}
 
 	_, err = c.GetInstance("missing")
-	if err == nil {
-		t.Error("GetInstance on a missing instance should fail")
-	}
+	expectFakeErrIs(t, err, ZeroMatchesError)
 
 	found, err := c.FindInstance("web-1")
 	fakeClientNoErr(t, err)
@@ -784,12 +794,13 @@ func TestFakeClientDeleteInstance(t *testing.T) {
 	c := newFakeClientT(t)
 	c.Instances = []Instance{{ID: "i-1"}, {ID: "i-2"}}
 
-	_, _ = c.DeleteInstance("missing")
+	resp, err := c.DeleteInstance("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.Instances) != 2 {
 		t.Fatalf("deleting a missing instance changed the list: %+v", c.Instances)
 	}
 
-	resp, err := c.DeleteInstance("i-1")
+	resp, err = c.DeleteInstance("i-1")
 	expectFakeSuccess(t, resp, err)
 	if _, err := c.GetInstance("i-1"); err == nil {
 		t.Error("instance still present after delete")
@@ -861,9 +872,7 @@ func TestFakeClientKubernetesClusters(t *testing.T) {
 	}
 
 	_, err = c.GetKubernetesCluster("missing")
-	if err == nil {
-		t.Error("GetKubernetesCluster on a missing cluster should fail")
-	}
+	expectFakeErrIs(t, err, ZeroMatchesError)
 
 	list, err := c.ListKubernetesClusters()
 	fakeClientNoErr(t, err)
@@ -895,12 +904,13 @@ func TestFakeClientKubernetesClusters(t *testing.T) {
 		t.Error("UpdateKubernetesCluster on a missing cluster should fail")
 	}
 
-	_, _ = c.DeleteKubernetesCluster("missing")
+	resp, err := c.DeleteKubernetesCluster("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.Clusters) != 1 {
 		t.Fatalf("deleting a missing cluster changed the list: %+v", c.Clusters)
 	}
 
-	resp, err := c.DeleteKubernetesCluster(cluster.ID)
+	resp, err = c.DeleteKubernetesCluster(cluster.ID)
 	expectFakeSuccess(t, resp, err)
 	if _, err := c.GetKubernetesCluster(cluster.ID); err == nil {
 		t.Error("cluster still present after delete")
@@ -1103,12 +1113,13 @@ func TestFakeClientNetworks(t *testing.T) {
 		t.Error("RenameNetwork on a missing network should fail")
 	}
 
-	_, _ = c.DeleteNetwork("missing")
+	resp, err := c.DeleteNetwork("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.Networks) != 3 {
 		t.Fatalf("deleting a missing network changed the list: %+v", c.Networks)
 	}
 
-	resp, err := c.DeleteNetwork(plain.ID)
+	resp, err = c.DeleteNetwork(plain.ID)
 	expectFakeSuccess(t, resp, err)
 	if _, err := c.FindNetwork("plain"); err == nil {
 		t.Error("network still present after delete")
@@ -1143,7 +1154,8 @@ func TestFakeClientSSHKeys(t *testing.T) {
 		t.Error("expected an error for a missing item")
 	}
 
-	_, _ = c.DeleteSSHKey("missing")
+	resp, err = c.DeleteSSHKey("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.SSHKeys) != 2 {
 		t.Fatalf("deleting a missing key changed the list: %+v", c.SSHKeys)
 	}
@@ -1217,21 +1229,24 @@ func TestFakeClientVolumes(t *testing.T) {
 
 	resp, err := c.ResizeVolume(result.ID, 50)
 	expectFakeSuccess(t, resp, err)
-	vol, _ = c.GetVolume(result.ID)
+	vol, err = c.GetVolume(result.ID)
+	fakeClientNoErr(t, err)
 	if vol.SizeGigabytes != 50 {
 		t.Errorf("resize not persisted: %d", vol.SizeGigabytes)
 	}
 
 	resp, err = c.AttachVolume(result.ID, VolumeAttachConfig{InstanceID: "i-1"})
 	expectFakeSuccess(t, resp, err)
-	vol, _ = c.GetVolume(result.ID)
+	vol, err = c.GetVolume(result.ID)
+	fakeClientNoErr(t, err)
 	if vol.InstanceID != "i-1" || vol.Status != "attached" {
 		t.Errorf("attach not persisted: %+v", vol)
 	}
 
 	resp, err = c.DetachVolume(result.ID)
 	expectFakeSuccess(t, resp, err)
-	vol, _ = c.GetVolume(result.ID)
+	vol, err = c.GetVolume(result.ID)
+	fakeClientNoErr(t, err)
 	if vol.InstanceID != "" || vol.Status != "available" {
 		t.Errorf("detach not persisted: %+v", vol)
 	}
@@ -1258,7 +1273,8 @@ func TestFakeClientVolumes(t *testing.T) {
 		t.Errorf("ListVolumes returned %d items", len(list))
 	}
 
-	_, _ = c.DeleteVolume("missing")
+	resp, err = c.DeleteVolume("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.Volumes) != 1 {
 		t.Fatalf("deleting a missing volume changed the list: %+v", c.Volumes)
 	}
@@ -1316,12 +1332,13 @@ func TestFakeClientVolumeSnapshots(t *testing.T) {
 		t.Errorf("ListVolumeSnapshots returned %d items", len(all))
 	}
 
-	_, _ = c.DeleteVolumeSnapshot("missing")
+	resp, err := c.DeleteVolumeSnapshot("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.VolumeSnapshots) != 2 {
 		t.Fatalf("deleting a missing snapshot changed the list: %+v", c.VolumeSnapshots)
 	}
 
-	resp, err := c.DeleteVolumeSnapshot(other.SnapshotID)
+	resp, err = c.DeleteVolumeSnapshot(other.SnapshotID)
 	expectFakeSuccess(t, resp, err)
 	if _, err := c.GetVolumeSnapshot(other.SnapshotID); err == nil {
 		t.Error("snapshot still present after delete")
@@ -1380,12 +1397,13 @@ func TestFakeClientWebhooks(t *testing.T) {
 		t.Error("expected an error for a missing item")
 	}
 
-	_, _ = c.DeleteWebhook("missing")
+	resp, err := c.DeleteWebhook("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.Webhooks) != 1 {
 		t.Fatalf("deleting a missing webhook changed the list: %+v", c.Webhooks)
 	}
 
-	resp, err := c.DeleteWebhook(hook.ID)
+	resp, err = c.DeleteWebhook(hook.ID)
 	expectFakeSuccess(t, resp, err)
 	if len(c.Webhooks) != 0 {
 		t.Errorf("webhook still present after delete: %+v", c.Webhooks)
@@ -1640,7 +1658,8 @@ func TestFakeClientUpdateAndDeleteLoadBalancer(t *testing.T) {
 		t.Error("expected an error for a missing item")
 	}
 
-	_, _ = c.DeleteLoadBalancer("missing")
+	resp, err := c.DeleteLoadBalancer("missing")
+	expectFakeFailed(t, resp, err)
 	if len(c.LoadBalancers) != 1 {
 		t.Fatalf("deleting a missing load balancer changed the list: %+v", c.LoadBalancers)
 	}

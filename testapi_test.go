@@ -17,8 +17,8 @@ type apiCall struct {
 	Method string
 	// Path is compared with the request's escaped path.
 	Path string
-	// Query is compared with the request's query, ignoring the region
-	// parameter the client adds to every request.
+	// Query is compared with the request's query. The region parameter the
+	// client adds to every request is ignored unless Query sets it.
 	Query url.Values
 	// Body is the expected JSON request body, compared semantically. Leave
 	// it empty for a request without a body.
@@ -85,10 +85,12 @@ func checkAPICall(t *testing.T, call apiCall, req *http.Request) {
 	}
 
 	query := req.URL.Query()
-	query.Del("region")
 	want := call.Query
 	if want == nil {
 		want = url.Values{}
+	}
+	if _, ok := want["region"]; !ok {
+		query.Del("region")
 	}
 	if !reflect.DeepEqual(query, want) {
 		t.Errorf("%s %s: got query %v, want %v", call.Method, call.Path, query, want)
