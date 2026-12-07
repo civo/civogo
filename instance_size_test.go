@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -99,4 +100,83 @@ func TestFindInstanceSizes(t *testing.T) {
 	if got.Name != "g3.xsmall" {
 		t.Errorf("Expected %s, got %s", "g3.xsmall", got.Name)
 	}
+}
+
+const instanceSizesJSON = `[
+	{"type":"instance","name":"g3.small","nice_name":"Small","cpu_cores":1,"gpu_count":0,"ram_mb":2048,"disk_gb":25,"transfer_tb":2,"description":"Small instance","selectable":true},
+	{"type":"instance","name":"g3.medium","nice_name":"Medium","cpu_cores":2,"ram_mb":4096,"disk_gb":50,"transfer_tb":3,"selectable":true},
+	{"type":"kubernetes","name":"g4g.40d.kube.small","nice_name":"GPU Small","cpu_cores":8,"gpu_count":1,"gpu_type":"A100","ram_mb":65536,"disk_gb":200,"selectable":false}
+]`
+
+func TestListInstanceSizesRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/sizes", Response: instanceSizesJSON})
+
+	got, err := client.ListInstanceSizes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d sizes, want 3", len(got))
+	}
+	want := InstanceSize{
+		Type: "instance", Name: "g3.small", NiceName: "Small", CPUCores: 1, RAMMegabytes: 2048,
+		DiskGigabytes: 25, TransferTerabytes: 2, Description: "Small instance", Selectable: true,
+	}
+	if got[0] != want {
+		t.Errorf("got %+v, want %+v", got[0], want)
+	}
+	if got[2].GPUCount != 1 || got[2].GPUType != "A100" {
+		t.Errorf("got GPU %d %q, want 1 A100", got[2].GPUCount, got[2].GPUType)
+	}
+}
+
+func TestFindInstanceSizesMatching(t *testing.T) {
+	tests := []struct {
+		name    string
+		search  string
+		want    string
+		wantErr error
+	}{
+		{"exact name", "g3.medium", "g3.medium", nil},
+		{"single partial match", "kube", "g4g.40d.kube.small", nil},
+		{"multiple partial matches", "g3", "", MultipleMatchesError},
+		{"match is case-sensitive", "G3.SMALL", "", ZeroMatchesError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/sizes", Response: instanceSizesJSON})
+			got, err := client.FindInstanceSizes(tt.search)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || got != nil {
+					t.Errorf("got %v, %v, want %v", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Name != tt.want {
+				t.Errorf("got %s, want %s", got.Name, tt.want)
+			}
+		})
+	}
+}
+
+func TestFindInstanceSizesExactAmongPartials(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/sizes", Response: `[{"name":"g3.small.v2"},{"name":"g3.small"},{"name":"g3.small.v3"}]`})
+	got, err := client.FindInstanceSizes("g3.small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "g3.small" {
+		t.Errorf("got %s, want g3.small", got.Name)
+	}
+}
+
+func TestInstanceSizeErrors(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/sizes"}
+	checkMethodErrors(t, []methodErrorCase{
+		{name: "ListInstanceSizes", call: list, run: func(c *Client) error { _, err := c.ListInstanceSizes(); return err }},
+		{name: "FindInstanceSizes", call: list, run: func(c *Client) error { _, err := c.FindInstanceSizes("g3"); return err }},
+	})
 }

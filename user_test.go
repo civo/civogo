@@ -2,6 +2,7 @@ package civogo
 
 import (
 	"testing"
+	"time"
 )
 
 func TestGetUserEverything(t *testing.T) {
@@ -151,4 +152,65 @@ func TestGetUserEverything(t *testing.T) {
 	if got.Roles[1].ID != "26010610-7015-4983-b10d-9e3affa4a710" {
 		t.Errorf("Expected User ID %s, got %s", "26010610-7015-4983-b10d-9e3affa4a710", got.Roles[1].ID)
 	}
+}
+
+func TestGetUserEverythingRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method: "GET",
+		Path:   "/v2/users/user-1/everything",
+		Response: `{
+			"user":{"id":"user-1","first_name":"Ada","last_name":"Lovelace","created_at":"2023-01-01T00:00:00Z","updated_at":"2023-01-02T00:00:00Z","company_name":"Engines","email_address":"ada@example.com","status":"active","flags":"beta","token":"tok","marketing_allowed":1,"default_account_id":"acc-1","password_digest":"digest","partner":"p","partner_user_id":"pu","referral_id":"ref","last_chosen_region":"LON1"},
+			"accounts":[{"id":"acc-1","label":"Main"}],
+			"organisations":[{"id":"org-1","name":"Engines Ltd"}],
+			"teams":[{"id":"team-1","name":"Owners"}],
+			"roles":[{"id":"role-1","name":"Admin","built_in":true}]
+		}`,
+	})
+
+	got, err := client.GetUserEverything("user-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUser := User{
+		ID:               "user-1",
+		FirstName:        "Ada",
+		LastName:         "Lovelace",
+		CreatedAt:        time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC),
+		UpdatedAt:        time.Date(2023, 1, 2, 0, 0, 0, 0, time.UTC),
+		CompanyName:      "Engines",
+		EmailAddress:     "ada@example.com",
+		Status:           "active",
+		Flags:            "beta",
+		Token:            "tok",
+		MarketingAllowed: 1,
+		DefaultAccountID: "acc-1",
+		PasswordDigest:   "digest",
+		Partner:          "p",
+		PartnerUserID:    "pu",
+		ReferralID:       "ref",
+		LastChosenRegion: "LON1",
+	}
+	if got.User != wantUser {
+		t.Errorf("got user %+v, want %+v", got.User, wantUser)
+	}
+	if len(got.Accounts) != 1 || got.Accounts[0].ID != "acc-1" || got.Accounts[0].Label != "Main" {
+		t.Errorf("got accounts %+v", got.Accounts)
+	}
+	if len(got.Organisations) != 1 || got.Organisations[0].Name != "Engines Ltd" {
+		t.Errorf("got organisations %+v", got.Organisations)
+	}
+	if len(got.Teams) != 1 || got.Teams[0].Name != "Owners" {
+		t.Errorf("got teams %+v", got.Teams)
+	}
+	if len(got.Roles) != 1 || got.Roles[0].Name != "Admin" || !got.Roles[0].BuiltIn {
+		t.Errorf("got roles %+v", got.Roles)
+	}
+}
+
+func TestGetUserEverythingErrors(t *testing.T) {
+	checkMethodErrors(t, []methodErrorCase{{
+		name: "GetUserEverything",
+		call: apiCall{Method: "GET", Path: "/v2/users/user-1/everything"},
+		run:  func(c *Client) error { _, err := c.GetUserEverything("user-1"); return err },
+	}})
 }

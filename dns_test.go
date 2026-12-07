@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -348,4 +349,196 @@ func TestGetRecord(t *testing.T) {
 		t.Errorf("Expected %+v, got %+v", ErrDNSDomainNotFound, got)
 		return
 	}
+}
+
+const netDNSDomainJSON = `{
+	"id": "dom-1",
+	"account_id": "acc-1",
+	"name": "example.com",
+	"verified": true,
+	"verified_at": "2024-01-02T03:04:05Z",
+	"verification_record_name": "_civo-verify",
+	"verification_record_value": "token-1"
+}`
+
+func netDNSDomain() *DNSDomain {
+	verifiedAt := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+	return &DNSDomain{
+		ID:                      "dom-1",
+		AccountID:               "acc-1",
+		Name:                    "example.com",
+		Verified:                true,
+		VerifiedAt:              &verifiedAt,
+		VerificationRecordName:  "_civo-verify",
+		VerificationRecordValue: "token-1",
+	}
+}
+
+const netDNSRecordJSON = `{
+	"id": "rec-1",
+	"account_id": "acc-1",
+	"domain_id": "dom-1",
+	"name": "mail",
+	"value": "mx.example.com",
+	"type": "MX",
+	"priority": 10,
+	"ttl": 600,
+	"created_at": "2024-01-02T03:04:05Z",
+	"updated_at": "2024-01-03T03:04:05Z"
+}`
+
+var netDNSRecord = DNSRecord{
+	ID:          "rec-1",
+	AccountID:   "acc-1",
+	DNSDomainID: "dom-1",
+	Name:        "mail",
+	Value:       "mx.example.com",
+	Type:        DNSRecordTypeMX,
+	Priority:    10,
+	TTL:         600,
+	CreatedAt:   time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
+	UpdatedAt:   time.Date(2024, 1, 3, 3, 4, 5, 0, time.UTC),
+}
+
+var netDNSRecordConfig = &DNSRecordConfig{Type: DNSRecordTypeMX, Name: "mail", Value: "mx.example.com", Priority: 10, TTL: 600}
+
+const netDNSRecordConfigBody = `{"type":"MX","name":"mail","value":"mx.example.com","priority":10,"ttl":600}`
+
+const netFindDNSDomainsJSON = `[
+	{"id":"net-aaa111","name":"web-frontend"},
+	{"id":"net-bbb222","name":"web"},
+	{"id":"net-ccc333","name":"db"},
+	{"id":"net-ddd444","name":"web-backend"}
+]`
+
+func TestDNSRequests(t *testing.T) {
+	record := netDNSRecord
+	runNetCases(t, []netCase{
+		{
+			name:  "ListDNSDomains",
+			calls: []apiCall{{Method: "GET", Path: "/v2/dns", Response: "[" + netDNSDomainJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListDNSDomains() },
+			want:  []DNSDomain{*netDNSDomain()},
+		},
+		{
+			name:  "FindDNSDomain",
+			calls: []apiCall{{Method: "GET", Path: "/v2/dns", Response: "[" + netDNSDomainJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindDNSDomain("example") },
+			want:  netDNSDomain(),
+		},
+		{
+			name:  "CreateDNSDomain",
+			calls: []apiCall{{Method: "POST", Path: "/v2/dns", Body: `{"name":"example.com"}`, Response: netDNSDomainJSON}},
+			run:   func(c *Client) (any, error) { return c.CreateDNSDomain("example.com") },
+			want:  netDNSDomain(),
+		},
+		{
+			name:  "GetDNSDomain",
+			calls: []apiCall{{Method: "GET", Path: "/v2/dns", Response: `[{"id":"dom-0","name":"example.org"},` + netDNSDomainJSON + `]`}},
+			run:   func(c *Client) (any, error) { return c.GetDNSDomain("example.com") },
+			want:  netDNSDomain(),
+		},
+		{
+			name:  "UpdateDNSDomain",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/dns/dom-1", Body: `{"name":"example.com"}`, Response: netDNSDomainJSON}},
+			run: func(c *Client) (any, error) {
+				return c.UpdateDNSDomain(&DNSDomain{ID: "dom-1", Name: "old.example.com"}, "example.com")
+			},
+			want: netDNSDomain(),
+		},
+		{
+			name:  "VerifyDNSDomain",
+			calls: []apiCall{{Method: "POST", Path: "/v2/dns/dom-1/verify", Body: `{}`, Response: netDNSDomainJSON}},
+			run:   func(c *Client) (any, error) { return c.VerifyDNSDomain(&DNSDomain{ID: "dom-1"}) },
+			want:  netDNSDomain(),
+		},
+		{
+			name:  "DeleteDNSDomain",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/dns/dom-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteDNSDomain(&DNSDomain{ID: "dom-1"}) },
+			want:  netSuccess,
+		},
+		{
+			name:  "CreateDNSRecord",
+			calls: []apiCall{{Method: "POST", Path: "/v2/dns/dom-1/records", Body: netDNSRecordConfigBody, Response: netDNSRecordJSON}},
+			run:   func(c *Client) (any, error) { return c.CreateDNSRecord("dom-1", netDNSRecordConfig) },
+			want:  &record,
+		},
+		{
+			name:  "ListDNSRecords",
+			calls: []apiCall{{Method: "GET", Path: "/v2/dns/dom-1/records", Response: "[" + netDNSRecordJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListDNSRecords("dom-1") },
+			want:  []DNSRecord{record},
+		},
+		{
+			name:  "GetDNSRecord",
+			calls: []apiCall{{Method: "GET", Path: "/v2/dns/dom-1/records", Response: `[{"id":"rec-0","name":"www"},` + netDNSRecordJSON + `]`}},
+			run:   func(c *Client) (any, error) { return c.GetDNSRecord("dom-1", "rec-1") },
+			want:  &record,
+		},
+		{
+			name:  "UpdateDNSRecord",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/dns/dom-1/records/rec-1", Body: netDNSRecordConfigBody, Response: netDNSRecordJSON}},
+			run: func(c *Client) (any, error) {
+				return c.UpdateDNSRecord(&DNSRecord{ID: "rec-1", DNSDomainID: "dom-1"}, netDNSRecordConfig)
+			},
+			want: &record,
+		},
+		{
+			name:  "DeleteDNSRecord",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/dns/dom-1/records/rec-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteDNSRecord(&DNSRecord{ID: "rec-1", DNSDomainID: "dom-1"}) },
+			want:  netSuccess,
+		},
+	})
+}
+
+func TestGetDNSDomainNotFound(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/dns", Response: `[{"id":"dom-1","name":"www.example.com"}]`})
+	if _, err := client.GetDNSDomain("example.com"); !errors.Is(err, ErrDNSDomainNotFound) {
+		t.Errorf("got error %v, want %v", err, ErrDNSDomainNotFound)
+	}
+}
+
+func TestGetDNSRecordNotFound(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/dns/dom-1/records", Response: `[{"id":"rec-10"}]`})
+	if _, err := client.GetDNSRecord("dom-1", "rec-1"); !errors.Is(err, ErrDNSRecordNotFound) {
+		t.Errorf("got error %v, want %v", err, ErrDNSRecordNotFound)
+	}
+}
+
+func TestCreateDNSRecordRequiresDomainID(t *testing.T) {
+	client := newTestClient(t)
+	if _, err := client.CreateDNSRecord("", netDNSRecordConfig); err == nil {
+		t.Error("got nil error")
+	}
+}
+
+func TestDeleteDNSRecordRequiresIDs(t *testing.T) {
+	tests := []struct {
+		name   string
+		record *DNSRecord
+	}{
+		{name: "no record ID", record: &DNSRecord{DNSDomainID: "dom-1"}},
+		{name: "no domain ID", record: &DNSRecord{ID: "rec-1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t)
+			if _, err := client.DeleteDNSRecord(tt.record); !errors.Is(err, IDisEmptyError) {
+				t.Errorf("got error %v, want %v", err, IDisEmptyError)
+			}
+		})
+	}
+}
+
+func TestFindDNSDomainMatching(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/dns", Response: netFindDNSDomainsJSON}
+	runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+		d, err := c.FindDNSDomain(search)
+		if err != nil {
+			return "", err
+		}
+		return d.ID, nil
+	}, netFindByIDOrName)
 }

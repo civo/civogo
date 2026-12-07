@@ -315,3 +315,184 @@ func TestDeleteLoadBalancer(t *testing.T) {
 		t.Errorf("Expected %+v, got %+v", expected, got)
 	}
 }
+
+const netLoadBalancerJSON = `{
+	"id": "lb-1",
+	"name": "web-lb",
+	"service_name": "web",
+	"network_id": "net-1",
+	"algorithm": "round_robin",
+	"backends": [{"ip": "10.0.0.5", "protocol": "TCP", "source_port": 80, "target_port": 8080, "health_check_port": 8081}],
+	"instance_pools": [{"tags": ["web"], "names": ["web-1"], "protocol": "TCP", "source_port": 443, "target_port": 8443, "health_check": {"port": 8444, "path": "/healthz"}}],
+	"external_traffic_policy": "Local",
+	"session_affinity": "ClientIP",
+	"session_affinity_config_timeout": 600,
+	"enable_proxy_protocol": "send-proxy",
+	"public_ip": "74.220.1.1",
+	"private_ip": "10.0.0.2",
+	"firewall_id": "fw-1",
+	"cluster_id": "cluster-1",
+	"state": "available",
+	"reserved_ip_id": "ip-1",
+	"reserved_ip_name": "web-ip",
+	"reserved_ip": "74.220.1.1",
+	"max_concurrent_requests": 10000,
+	"options": {"server_timeout": "60s", "client_timeout": "30s"}
+}`
+
+var netLoadBalancer = LoadBalancer{
+	ID:          "lb-1",
+	Name:        "web-lb",
+	ServiceName: "web",
+	NetworkID:   "net-1",
+	Algorithm:   "round_robin",
+	Backends:    []LoadBalancerBackend{{IP: "10.0.0.5", Protocol: "TCP", SourcePort: 80, TargetPort: 8080, HealthCheckPort: 8081}},
+	InstancePool: []InstancePool{{
+		Tags:        []string{"web"},
+		Names:       []string{"web-1"},
+		Protocol:    "TCP",
+		SourcePort:  443,
+		TargetPort:  8443,
+		HealthCheck: HealthCheck{Port: 8444, Path: "/healthz"},
+	}},
+	ExternalTrafficPolicy:        "Local",
+	SessionAffinity:              "ClientIP",
+	SessionAffinityConfigTimeout: 600,
+	EnableProxyProtocol:          "send-proxy",
+	PublicIP:                     "74.220.1.1",
+	PrivateIP:                    "10.0.0.2",
+	FirewallID:                   "fw-1",
+	ClusterID:                    "cluster-1",
+	State:                        "available",
+	ReservedIPID:                 "ip-1",
+	ReservedIPName:               "web-ip",
+	ReservedIP:                   "74.220.1.1",
+	MaxConcurrentRequests:        10000,
+	Options:                      &LoadBalancerOptions{ServerTimeout: "60s", ClientTimeout: "30s"},
+}
+
+func netLoadBalancerConfig() *LoadBalancerConfig {
+	maxRequests := 10000
+	return &LoadBalancerConfig{
+		Region:                       "TEST",
+		Name:                         "web-lb",
+		ServiceName:                  "web",
+		NetworkID:                    "net-1",
+		Algorithm:                    "round_robin",
+		Backends:                     []LoadBalancerBackendConfig{{IP: "10.0.0.5", Protocol: "TCP", SourcePort: 80, TargetPort: 8080, HealthCheckPort: 8081}},
+		InstancePools:                []LoadBalancerInstancePoolConfig{{Tags: []string{"web"}, Names: []string{"web-1"}, Protocol: "TCP", SourcePort: 443, TargetPort: 8443, HealthCheck: HealthCheck{Port: 8444, Path: "/healthz"}}},
+		ExternalTrafficPolicy:        "Local",
+		SessionAffinity:              "ClientIP",
+		SessionAffinityConfigTimeout: 600,
+		EnableProxyProtocol:          "send-proxy",
+		ClusterID:                    "cluster-1",
+		FirewallID:                   "fw-1",
+		FirewallRules:                "80,443",
+		MaxConcurrentRequests:        &maxRequests,
+		LoadBalancerOptions:          &LoadBalancerOptions{ServerTimeout: "60s", ClientTimeout: "30s"},
+	}
+}
+
+const netLoadBalancerConfigBody = `{
+	"region": "TEST",
+	"name": "web-lb",
+	"service_name": "web",
+	"network_id": "net-1",
+	"algorithm": "round_robin",
+	"backends": [{"ip": "10.0.0.5", "protocol": "TCP", "source_port": 80, "target_port": 8080, "health_check_port": 8081}],
+	"instance_pools": [{"tags": ["web"], "names": ["web-1"], "protocol": "TCP", "source_port": 443, "target_port": 8443, "health_check": {"port": 8444, "path": "/healthz"}}],
+	"external_traffic_policy": "Local",
+	"session_affinity": "ClientIP",
+	"session_affinity_config_timeout": 600,
+	"enable_proxy_protocol": "send-proxy",
+	"cluster_id": "cluster-1",
+	"firewall_id": "fw-1",
+	"firewall_rule": "80,443",
+	"max_concurrent_requests": 10000,
+	"options": {"server_timeout": "60s", "client_timeout": "30s"}
+}`
+
+func netLoadBalancerUpdateConfig() *LoadBalancerUpdateConfig {
+	maxRequests := 500
+	return &LoadBalancerUpdateConfig{
+		Region:                "TEST",
+		Name:                  "web-lb",
+		Algorithm:             "least_connections",
+		Backends:              []LoadBalancerBackendConfig{{IP: "10.0.0.6", SourcePort: 80, TargetPort: 8080}},
+		ExternalTrafficPolicy: "Cluster",
+		FirewallID:            "fw-2",
+		MaxConcurrentRequests: &maxRequests,
+		LoadBalancerOptions:   &LoadBalancerOptions{ServerTimeout: "90s"},
+	}
+}
+
+const netLoadBalancerUpdateBody = `{
+	"region": "TEST",
+	"name": "web-lb",
+	"algorithm": "least_connections",
+	"backends": [{"ip": "10.0.0.6", "source_port": 80, "target_port": 8080}],
+	"external_traffic_policy": "Cluster",
+	"firewall_id": "fw-2",
+	"max_concurrent_requests": 500,
+	"options": {"server_timeout": "90s"}
+}`
+
+const netFindLoadBalancersJSON = `[
+	{"id":"net-aaa111","name":"web-frontend"},
+	{"id":"net-bbb222","name":"web"},
+	{"id":"net-ccc333","name":"db"},
+	{"id":"net-ddd444","name":"web-backend"}
+]`
+
+func TestLoadBalancerRequests(t *testing.T) {
+	lb := netLoadBalancer
+	runNetCases(t, []netCase{
+		{
+			name:  "ListLoadBalancers",
+			calls: []apiCall{{Method: "GET", Path: "/v2/loadbalancers", Response: "[" + netLoadBalancerJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListLoadBalancers() },
+			want:  []LoadBalancer{lb},
+		},
+		{
+			name:  "GetLoadBalancer",
+			calls: []apiCall{{Method: "GET", Path: "/v2/loadbalancers/lb-1", Response: netLoadBalancerJSON}},
+			run:   func(c *Client) (any, error) { return c.GetLoadBalancer("lb-1") },
+			want:  &lb,
+		},
+		{
+			name:  "FindLoadBalancer",
+			calls: []apiCall{{Method: "GET", Path: "/v2/loadbalancers", Response: "[" + netLoadBalancerJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindLoadBalancer("web-lb") },
+			want:  &lb,
+		},
+		{
+			name:  "CreateLoadBalancer",
+			calls: []apiCall{{Method: "POST", Path: "/v2/loadbalancers", Body: netLoadBalancerConfigBody, Response: netLoadBalancerJSON}},
+			run:   func(c *Client) (any, error) { return c.CreateLoadBalancer(netLoadBalancerConfig()) },
+			want:  &lb,
+		},
+		{
+			name:  "UpdateLoadBalancer",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/loadbalancers/lb-1", Body: netLoadBalancerUpdateBody, Response: netLoadBalancerJSON}},
+			run:   func(c *Client) (any, error) { return c.UpdateLoadBalancer("lb-1", netLoadBalancerUpdateConfig()) },
+			want:  &lb,
+		},
+		{
+			name:  "DeleteLoadBalancer",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/loadbalancers/lb-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteLoadBalancer("lb-1") },
+			want:  netSuccess,
+		},
+	})
+}
+
+func TestFindLoadBalancerMatching(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/loadbalancers", Response: netFindLoadBalancersJSON}
+	runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+		lb, err := c.FindLoadBalancer(search)
+		if err != nil {
+			return "", err
+		}
+		return lb.ID, nil
+	}, netFindByIDOrName)
+}

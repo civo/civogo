@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -273,4 +274,203 @@ func TestDeleteKubernetesPoolInstance(t *testing.T) {
 	if !reflect.DeepEqual(got, expected) {
 		t.Errorf("Expected %+v, got %+v", expected, got)
 	}
+}
+
+func TestListKubernetesClusterPools(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method: "GET",
+		Path:   "/v2/kubernetes/clusters/k8s-1/pools",
+		Response: `[{"id":"pool-1","count":2,"size":"g4s.kube.small","instance_names":["node-a","node-b"],"labels":{"tier":"web"},
+			"taints":[{"key":"dedicated","value":"web","effect":"NoSchedule"}],"public_ip_node_pool":true}]`,
+	})
+	got, err := client.ListKubernetesClusterPools("k8s-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []KubernetesPool{{
+		ID: "pool-1", Count: 2, Size: "g4s.kube.small", InstanceNames: []string{"node-a", "node-b"},
+		Labels:           map[string]string{"tier": "web"},
+		Taints:           []corev1.Taint{{Key: "dedicated", Value: "web", Effect: corev1.TaintEffectNoSchedule}},
+		PublicIPNodePool: true,
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestCreateKubernetesClusterPoolRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method: "POST",
+		Path:   "/v2/kubernetes/clusters/k8s-1/pools",
+		// The region always comes from the client, whatever the config says.
+		Body:     `{"region":"TEST","id":"pool-1","count":3,"size":"g4s.kube.small","labels":{"tier":"web"},"taints":[{"key":"dedicated","value":"web","effect":"NoSchedule"}],"public_ip_node_pool":true}`,
+		Response: `{"id":"pool-1","result":"success"}`,
+	})
+	got, err := client.CreateKubernetesClusterPool("k8s-1", &KubernetesClusterPoolConfig{
+		Region:           "LON1",
+		ID:               "pool-1",
+		Count:            3,
+		Size:             "g4s.kube.small",
+		Labels:           map[string]string{"tier": "web"},
+		Taints:           []corev1.Taint{{Key: "dedicated", Value: "web", Effect: corev1.TaintEffectNoSchedule}},
+		PublicIPNodePool: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &SimpleResponse{ID: "pool-1", Result: ResultSuccess}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestGetKubernetesClusterPoolRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/pools/pool-1", Response: `{"id":"pool-1","count":1,"size":"g4s.kube.small"}`})
+	got, err := client.GetKubernetesClusterPool("k8s-1", "pool-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &KubernetesPool{ID: "pool-1", Count: 1, Size: "g4s.kube.small"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestFindKubernetesClusterPool(t *testing.T) {
+	list := `[{"id":"pool-12"},{"id":"pool-23"},{"id":"pool-1"},{"id":"pool-14"}]`
+	tests := []struct {
+		search  string
+		wantID  string
+		wantErr error
+	}{
+		{search: "pool-1", wantID: "pool-1"},
+		{search: "23", wantID: "pool-23"},
+		{search: "pool-", wantErr: MultipleMatchesError},
+		{search: "POOL-1", wantErr: ZeroMatchesError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.search, func(t *testing.T) {
+			client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/pools", Response: list})
+			got, err := client.FindKubernetesClusterPool("k8s-1", tt.search)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("got error %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != tt.wantID {
+				t.Errorf("got pool %q, want %q", got.ID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestUpdateKubernetesClusterPoolRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "PUT",
+		Path:     "/v2/kubernetes/clusters/k8s-1/pools/pool-1",
+		Body:     `{"count":4,"size":"g4s.kube.medium","labels":{"tier":"web"},"taints":[],"region":"LON1"}`,
+		Response: `{"id":"pool-1","count":4,"size":"g4s.kube.medium","labels":{"tier":"web"}}`,
+	})
+	got, err := client.UpdateKubernetesClusterPool("k8s-1", "pool-1", &KubernetesClusterPoolUpdateConfig{
+		Count:  intPtr(4),
+		Size:   "g4s.kube.medium",
+		Labels: map[string]string{"tier": "web"},
+		Taints: []corev1.Taint{},
+		Region: "LON1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &KubernetesPool{ID: "pool-1", Count: 4, Size: "g4s.kube.medium", Labels: map[string]string{"tier": "web"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestDeleteKubernetesClusterPoolRequests(t *testing.T) {
+	t.Run("pool", func(t *testing.T) {
+		client := newTestClient(t, apiCall{Method: "DELETE", Path: "/v2/kubernetes/clusters/k8s-1/pools/pool-1", Response: `{"result":"success"}`})
+		got, err := client.DeleteKubernetesClusterPool("k8s-1", "pool-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Result != ResultSuccess {
+			t.Errorf("got result %q, want %q", got.Result, ResultSuccess)
+		}
+	})
+	t.Run("instance", func(t *testing.T) {
+		client := newTestClient(t, apiCall{Method: "DELETE", Path: "/v2/kubernetes/clusters/k8s-1/pools/pool-1/instances/node-a", Response: `{"result":"success"}`})
+		got, err := client.DeleteKubernetesClusterPoolInstance("k8s-1", "pool-1", "node-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Result != ResultSuccess {
+			t.Errorf("got result %q, want %q", got.Result, ResultSuccess)
+		}
+	})
+}
+
+func TestGetKubernetesClusterPoolNotFound(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v2/kubernetes/clusters/k8s-1/pools/pool-9",
+		Status:   404,
+		Response: `{"code":"database_cluster_pool_not_found","reason":"pool not found"}`,
+	})
+	if _, err := client.GetKubernetesClusterPool("k8s-1", "pool-9"); !errors.Is(err, DatabaseClusterPoolNotFoundError) {
+		t.Errorf("got error %v, want %v", err, DatabaseClusterPoolNotFoundError)
+	}
+}
+
+func TestKubernetesClusterPoolFailures(t *testing.T) {
+	assertCallFailures(t, internalErrorV2Body, InternalServerError, []failingCall{
+		{
+			name: "ListKubernetesClusterPools",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/pools"},
+			run:  func(c *Client) error { _, err := c.ListKubernetesClusterPools("k8s-1"); return err },
+		},
+		{
+			name: "FindKubernetesClusterPool",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/pools"},
+			run:  func(c *Client) error { _, err := c.FindKubernetesClusterPool("k8s-1", "pool-1"); return err },
+		},
+		{
+			name: "CreateKubernetesClusterPool",
+			call: apiCall{Method: "POST", Path: "/v2/kubernetes/clusters/k8s-1/pools", Body: `{"region":"TEST","id":"pool-1","taints":null}`},
+			run: func(c *Client) error {
+				_, err := c.CreateKubernetesClusterPool("k8s-1", &KubernetesClusterPoolConfig{ID: "pool-1"})
+				return err
+			},
+		},
+		{
+			name: "GetKubernetesClusterPool",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/pools/pool-1"},
+			run:  func(c *Client) error { _, err := c.GetKubernetesClusterPool("k8s-1", "pool-1"); return err },
+		},
+		{
+			name: "UpdateKubernetesClusterPool",
+			call: apiCall{Method: "PUT", Path: "/v2/kubernetes/clusters/k8s-1/pools/pool-1", Body: `{"size":"g4s.kube.medium","taints":null}`},
+			run: func(c *Client) error {
+				_, err := c.UpdateKubernetesClusterPool("k8s-1", "pool-1", &KubernetesClusterPoolUpdateConfig{Size: "g4s.kube.medium"})
+				return err
+			},
+		},
+		{
+			name: "DeleteKubernetesClusterPool",
+			call: apiCall{Method: "DELETE", Path: "/v2/kubernetes/clusters/k8s-1/pools/pool-1"},
+			run:  func(c *Client) error { _, err := c.DeleteKubernetesClusterPool("k8s-1", "pool-1"); return err },
+		},
+		{
+			name: "DeleteKubernetesClusterPoolInstance",
+			call: apiCall{Method: "DELETE", Path: "/v2/kubernetes/clusters/k8s-1/pools/pool-1/instances/node-a"},
+			run: func(c *Client) error {
+				_, err := c.DeleteKubernetesClusterPoolInstance("k8s-1", "pool-1", "node-a")
+				return err
+			},
+		},
+	})
 }
