@@ -11,6 +11,26 @@ Unreleased
   can't be parsed, which used to panic.
 * VNC `duration` and `ListCharges` times are now encoded as query values;
   `ListCharges` times with a `+` offset were read by the API as a space.
+* **Behaviour change**: `FakeClient` now behaves like `Client`. Tests that use
+  it may see these changes:
+  * Delete, update and tag methods return `nil` and a typed not-found error for
+    a missing item, instead of `Result: "failed"` and a nil error. Get and
+    update methods return the same error as delete for each resource, for
+    example `DatabaseVolumeNotFoundError` from `GetVolume`, `ResizeVolume`,
+    `AttachVolume`, `DetachVolume` and `DeleteVolume`.
+  * Every `Find*` returns `MultipleMatchesError` when several items partly
+    match and none matches exactly, instead of returning the first one.
+  * The reserved IP methods (`GetIP`, `FindIP`, `UpdateIP`, `DeleteIP`,
+    `AssignIP`, `UnassignIP`) work on stored IPs and return an error for an
+    unknown ID, instead of returning a canned success.
+  * `CreateInstance` sets `SSHKeyID`, not `SSHKey`. `NewSSHKey` sets
+    `PublicKey`, not `Fingerprint`, and assigns an ID.
+  * `DeleteDNSDomain` matches the domain by `ID`, not `Name`.
+    `UpdateDNSRecord` and `DeleteDNSRecord` also match on `DNSDomainID`, and
+    `DeleteDNSRecord` returns `IDisEmptyError` when either ID is empty.
+  * `List*` methods return a copy of the stored slice, so deleting items while
+    ranging over the result no longer skips any. Clusters and pools are
+    returned as deep copies.
 
 0.2.57
 =============
