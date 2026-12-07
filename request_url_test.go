@@ -13,10 +13,17 @@ import (
 
 // callerValues are passed, one per run, as every string argument and string
 // field. Each would change the request's meaning if it reached the URL
-// unescaped: "/" adds a path segment, "?" starts a query, "&" and "=" add
-// query parameters, "#" cuts the URL short, and ".." climbs out of the
-// resource's path.
-var callerValues = []string{"s/t?u=v&w#x", ".", ".."}
+// unescaped: "?" starts a query, "&" and "=" add query parameters, "#" cuts
+// the URL short, "/" adds a path segment, ".." climbs out of the resource's
+// path, and an empty value addresses the collection.
+var callerValues = []string{"s?u=v&w#x", "s/t", "a/../b", ".", "..", ""}
+
+// pathRefusable reports whether the client refuses value in a request path
+// rather than escaping it. Escaping keeps "/" within one segment on the wire,
+// but not once a server decodes the path, and leaves "." and ".." as they are.
+func pathRefusable(value string) bool {
+	return value == "" || value == "." || value == ".." || strings.Contains(value, "/")
+}
 
 // requestURLExclusions lists the Client methods the sweep does not call,
 // with the reason for each.
@@ -30,33 +37,43 @@ var requestURLExclusions = map[string]string{
 	"SetUserAgent":         "sends no request",
 }
 
-// requestRecorder is an API stub that records the request URI of every
-// request it receives and answers each with an empty JSON object.
+// recordedRequest is a request as sent on the wire and as a server sees its
+// path after decoding.
+type recordedRequest struct {
+	uri         string
+	decodedPath string
+}
+
+// requestRecorder is an API stub that records every request it receives and
+// answers each with an empty JSON object, so a method that looks something
+// up before acting never reaches its second request with a server-provided
+// value; the sweep covers caller values only.
 type requestRecorder struct {
-	mu   sync.Mutex
-	uris []string
+	mu       sync.Mutex
+	requests []recordedRequest
 }
 
 func (r *requestRecorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
-	r.uris = append(r.uris, req.RequestURI)
+	r.requests = append(r.requests, recordedRequest{uri: req.RequestURI, decodedPath: req.URL.Path})
 	r.mu.Unlock()
 	w.Write([]byte(`{}`))
 }
 
-func (r *requestRecorder) take() []string {
+func (r *requestRecorder) take() []recordedRequest {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	uris := r.uris
-	r.uris = nil
-	return uris
+	requests := r.requests
+	r.requests = nil
+	return requests
 }
 
 // TestRequestURLsKeepCallerValuesIntact calls every Client method with each
 // of callerValues in every string argument and string field, and checks that
-// no request URI it sends has the value split across path segments, spilled
-// into extra query parameters or turned into a dot segment. Every method must
-// send a request, except that it may refuse a dot segment with an error.
+// no request it sends has the value split across path segments, on the wire
+// or once decoded, spilled into extra query parameters or turned into a dot
+// segment. Every method must send a request, except that it may refuse a
+// value the client won't put in a path, with an error.
 func TestRequestURLsKeepCallerValuesIntact(t *testing.T) {
 	for _, value := range callerValues {
 		t.Run(value, func(t *testing.T) {
@@ -77,9 +94,7 @@ func sweepClientMethods(t *testing.T, value string) {
 	client.httpClient.Timeout = 5 * time.Second
 	client.Region = value
 
-	// url.PathEscape leaves "." and ".." as they are, so the client refuses
-	// them instead of escaping them.
-	refusable := value == "." || value == ".."
+	refusable := pathRefusable(value)
 
 	clientType := reflect.TypeOf(client)
 	for i := 0; i < clientType.NumMethod(); i++ {
@@ -110,13 +125,13 @@ func sweepClientMethods(t *testing.T, value string) {
 				results = method.Func.Call(args)
 			}()
 
-			uris := recorder.take()
+			requests := recorder.take()
 			refused := refusable && returnedError(results)
-			if len(uris) == 0 && !panicked && !refused {
+			if len(requests) == 0 && !panicked && !refused {
 				t.Errorf("sent no request, so the sweep checked nothing; returned %v", results)
 			}
-			for _, uri := range uris {
-				checkRequestURI(t, uri, value)
+			for _, request := range requests {
+				checkRequest(t, request, value)
 			}
 		})
 	}
@@ -131,10 +146,18 @@ func returnedError(results []reflect.Value) bool {
 	return ok && err != nil
 }
 
-// checkRequestURI fails the test if uri has a dot segment, or if any of its
-// path segments, query keys or query values is a fragment of value.
-func checkRequestURI(t *testing.T, uri, value string) {
+// checkRequest fails the test if the request has a dot segment, or if any of
+// its path segments, query keys or query values is a fragment of value, on the
+// wire or in the decoded path.
+func checkRequest(t *testing.T, request recordedRequest, value string) {
 	t.Helper()
+
+	uri := request.uri
+	for _, segment := range strings.Split(strings.TrimPrefix(request.decodedPath, "/"), "/") {
+		if segment == "" || segment == "." || segment == ".." || isFragment(segment, value) {
+			t.Errorf("request %q decodes to %q, which has an empty or dot segment or splits the caller's value", uri, request.decodedPath)
+		}
+	}
 
 	path, rawQuery, _ := strings.Cut(uri, "?")
 	for _, segment := range strings.Split(path, "/") {
