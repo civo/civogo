@@ -168,6 +168,8 @@ func TestSendRequestRejectsPathsThatChangeOnDecoding(t *testing.T) {
 		"/v2/instances/.",
 		"/v2/instances/%2e%2e",
 		"/v2/instances/abc%2F..%2F..%2Fnetworks",
+		"//../v2/networks",
+		"https://example.com/v2/networks",
 	} {
 		if _, err := client.SendGetRequest(path); err == nil {
 			t.Errorf("SendGetRequest(%q) expected an error", path)

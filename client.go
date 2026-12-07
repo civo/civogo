@@ -204,6 +204,9 @@ func (c *Client) prepareClientURL(requestURL string) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
+	if request.Scheme != "" || request.Host != "" {
+		return nil, fmt.Errorf("request path %q is not a path", requestURL)
+	}
 	if err := checkPathSegments(request.EscapedPath()); err != nil {
 		return nil, fmt.Errorf("request path %q: %w", requestURL, err)
 	}
