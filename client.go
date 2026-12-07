@@ -185,9 +185,8 @@ func NewClientForTestingWithServer(server *httptest.Server) (*Client, error) {
 	return client, err
 }
 
-func (c *Client) prepareClientURL(requestURL string) *url.URL {
-	u, _ := url.Parse(c.BaseURL.String() + requestURL)
-	return u
+func (c *Client) prepareClientURL(requestURL string) (*url.URL, error) {
+	return url.Parse(c.BaseURL.String() + requestURL)
 }
 
 func (c *Client) sendRequest(req *http.Request) ([]byte, error) {
@@ -237,7 +236,10 @@ func (c *Client) sendRequest(req *http.Request) ([]byte, error) {
 
 // SendGetRequest sends a correctly authenticated get request to the API server
 func (c *Client) SendGetRequest(requestURL string) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
 		return nil, err
@@ -248,7 +250,10 @@ func (c *Client) SendGetRequest(requestURL string) ([]byte, error) {
 
 // SendPostRequest sends a correctly authenticated post request to the API server
 func (c *Client) SendPostRequest(requestURL string, params interface{}) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 
 	// we create a new buffer and encode everything to json to send it in the request
 	jsonValue, _ := json.Marshal(params)
@@ -262,7 +267,10 @@ func (c *Client) SendPostRequest(requestURL string, params interface{}) ([]byte,
 
 // SendPutRequest sends a correctly authenticated put request to the API server
 func (c *Client) SendPutRequest(requestURL string, params interface{}) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 
 	// we create a new buffer and encode everything to json to send it in the request
 	jsonValue, _ := json.Marshal(params)
@@ -276,7 +284,10 @@ func (c *Client) SendPutRequest(requestURL string, params interface{}) ([]byte, 
 
 // SendPatchRequest sends a correctly authenticated patch request to the API server
 func (c *Client) SendPatchRequest(requestURL string, params interface{}) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 
 	// we create a new buffer and encode everything to json to send it in the request
 	jsonValue, _ := json.Marshal(params)
@@ -290,7 +301,10 @@ func (c *Client) SendPatchRequest(requestURL string, params interface{}) ([]byte
 
 // SendDeleteRequest sends a correctly authenticated delete request to the API server
 func (c *Client) SendDeleteRequest(requestURL string) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequest("DELETE", u.String(), nil)
 	if err != nil {
 		return nil, err

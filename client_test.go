@@ -55,3 +55,27 @@ func Test_AdvancedClientForTesting(t *testing.T) {
 	g.Expect(len(domains)).To(Equal(2))
 
 }
+
+func TestSendRequestRejectsUnparseableURL(t *testing.T) {
+	client, server, err := NewClientForTesting(map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	send := map[string]func(string) ([]byte, error){
+		"GET":    client.SendGetRequest,
+		"DELETE": client.SendDeleteRequest,
+		"POST":   func(u string) ([]byte, error) { return client.SendPostRequest(u, nil) },
+		"PUT":    func(u string) ([]byte, error) { return client.SendPutRequest(u, nil) },
+		"PATCH":  func(u string) ([]byte, error) { return client.SendPatchRequest(u, nil) },
+	}
+
+	for method, fn := range send {
+		for _, path := range []string{"/v2/instances/bad\x7f", "/v2/instances/%zz"} {
+			if _, err := fn(path); err == nil {
+				t.Errorf("%s %q: expected an error", method, path)
+			}
+		}
+	}
+}
