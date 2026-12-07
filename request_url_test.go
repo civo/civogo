@@ -99,9 +99,11 @@ func sweepClientMethods(t *testing.T, value string) {
 			}
 
 			var results []reflect.Value
+			panicked := false
 			func() {
 				defer func() {
 					if p := recover(); p != nil {
+						panicked = true
 						t.Errorf("panicked: %v", p)
 					}
 				}()
@@ -109,7 +111,8 @@ func sweepClientMethods(t *testing.T, value string) {
 			}()
 
 			uris := recorder.take()
-			if len(uris) == 0 && results != nil && !(refusable && returnedError(results)) {
+			refused := refusable && returnedError(results)
+			if len(uris) == 0 && !panicked && !refused {
 				t.Errorf("sent no request, so the sweep checked nothing; returned %v", results)
 			}
 			for _, uri := range uris {
