@@ -313,14 +313,23 @@ func TestSendRequestKeepsHTTPClientTransport(t *testing.T) {
 	}
 }
 
-func TestNewClientWithURLUsesProxyFromEnvironment(t *testing.T) {
+func TestNewClientWithURLTransport(t *testing.T) {
 	client, err := NewClientWithURL("key", "https://api.example.com", "LON1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	transport, ok := client.httpClient.Transport.(*http.Transport)
-	if !ok || transport.Proxy == nil {
-		t.Fatalf("got transport %#v, want one that reads the proxy from the environment", client.httpClient.Transport)
+	if !ok {
+		t.Fatalf("got transport %T, want *http.Transport", client.httpClient.Transport)
+	}
+	if transport == http.DefaultTransport {
+		t.Error("the client shares http.DefaultTransport instead of its own copy")
+	}
+	if transport.Proxy == nil {
+		t.Error("the transport does not read the proxy from the environment")
+	}
+	if transport.IdleConnTimeout == 0 || transport.TLSHandshakeTimeout == 0 {
+		t.Errorf("got IdleConnTimeout %v, TLSHandshakeTimeout %v, want both set", transport.IdleConnTimeout, transport.TLSHandshakeTimeout)
 	}
 }
 

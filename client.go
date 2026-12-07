@@ -81,17 +81,13 @@ func NewClientWithURL(apiKey, civoAPIURL, region string) (*Client, error) {
 		return nil, err
 	}
 
-	var httpTransport = &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-	}
-
 	client := &Client{
 		BaseURL:   parsedURL,
 		UserAgent: "civogo/" + utils.GetVersion(),
 		APIKey:    apiKey,
 		Region:    region,
 		httpClient: &http.Client{
-			Transport: httpTransport,
+			Transport: http.DefaultTransport.(*http.Transport).Clone(),
 		},
 	}
 	return client, nil
