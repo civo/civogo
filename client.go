@@ -185,9 +185,53 @@ func NewClientForTestingWithServer(server *httptest.Server) (*Client, error) {
 	return client, err
 }
 
-func (c *Client) prepareClientURL(requestURL string) *url.URL {
-	u, _ := url.Parse(c.BaseURL.String() + requestURL)
-	return u
+// pathf formats an API request path, escaping each value so that it stays a
+// single path segment.
+func pathf(format string, segments ...string) string {
+	escaped := make([]any, len(segments))
+	for i, segment := range segments {
+		escaped[i] = url.PathEscape(segment)
+	}
+	return fmt.Sprintf(format, escaped...)
+}
+
+func (c *Client) prepareClientURL(requestURL string) (*url.URL, error) {
+	u, err := url.Parse(c.BaseURL.String() + requestURL)
+	if err != nil {
+		return nil, err
+	}
+	request, err := url.Parse(requestURL)
+	if err != nil {
+		return nil, err
+	}
+	if request.Scheme != "" || request.Host != "" {
+		return nil, fmt.Errorf("request path %q is not a path", requestURL)
+	}
+	if err := checkPathSegments(request.EscapedPath()); err != nil {
+		return nil, fmt.Errorf("request path %q: %w", requestURL, err)
+	}
+	return u, nil
+}
+
+// checkPathSegments rejects a path that would address a different resource
+// once a server decodes it: one with an empty segment, a "." or ".." segment,
+// or a segment holding an encoded "/".
+func checkPathSegments(escapedPath string) error {
+	for _, segment := range strings.Split(strings.TrimPrefix(escapedPath, "/"), "/") {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil {
+			return err
+		}
+		switch {
+		case decoded == "":
+			return errors.New("empty segment")
+		case decoded == "." || decoded == "..":
+			return fmt.Errorf("dot segment %q", segment)
+		case strings.Contains(decoded, "/"):
+			return fmt.Errorf("segment %q contains an encoded slash", segment)
+		}
+	}
+	return nil
 }
 
 func (c *Client) sendRequest(req *http.Request) ([]byte, error) {
@@ -237,7 +281,10 @@ func (c *Client) sendRequest(req *http.Request) ([]byte, error) {
 
 // SendGetRequest sends a correctly authenticated get request to the API server
 func (c *Client) SendGetRequest(requestURL string) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
 		return nil, err
@@ -248,7 +295,10 @@ func (c *Client) SendGetRequest(requestURL string) ([]byte, error) {
 
 // SendPostRequest sends a correctly authenticated post request to the API server
 func (c *Client) SendPostRequest(requestURL string, params interface{}) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 
 	// we create a new buffer and encode everything to json to send it in the request
 	jsonValue, _ := json.Marshal(params)
@@ -262,7 +312,10 @@ func (c *Client) SendPostRequest(requestURL string, params interface{}) ([]byte,
 
 // SendPutRequest sends a correctly authenticated put request to the API server
 func (c *Client) SendPutRequest(requestURL string, params interface{}) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 
 	// we create a new buffer and encode everything to json to send it in the request
 	jsonValue, _ := json.Marshal(params)
@@ -276,7 +329,10 @@ func (c *Client) SendPutRequest(requestURL string, params interface{}) ([]byte, 
 
 // SendPatchRequest sends a correctly authenticated patch request to the API server
 func (c *Client) SendPatchRequest(requestURL string, params interface{}) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 
 	// we create a new buffer and encode everything to json to send it in the request
 	jsonValue, _ := json.Marshal(params)
@@ -290,7 +346,10 @@ func (c *Client) SendPatchRequest(requestURL string, params interface{}) ([]byte
 
 // SendDeleteRequest sends a correctly authenticated delete request to the API server
 func (c *Client) SendDeleteRequest(requestURL string) ([]byte, error) {
-	u := c.prepareClientURL(requestURL)
+	u, err := c.prepareClientURL(requestURL)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequest("DELETE", u.String(), nil)
 	if err != nil {
 		return nil, err

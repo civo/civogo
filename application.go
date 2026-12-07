@@ -94,7 +94,7 @@ func (c *Client) ListApplications() (*PaginatedApplications, error) {
 
 // GetApplication returns an application by ID
 func (c *Client) GetApplication(id string) (*Application, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/applications/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/applications/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -174,7 +174,7 @@ func (c *Client) CreateApplication(config *ApplicationConfig) (*Application, err
 
 // UpdateApplication updates an application
 func (c *Client) UpdateApplication(id string, application *UpdateApplicationRequest) (*Application, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/applications/%s", id), application)
+	body, err := c.SendPutRequest(pathf("/v2/applications/%s", id), application)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -189,7 +189,7 @@ func (c *Client) UpdateApplication(id string, application *UpdateApplicationRequ
 
 // DeleteApplication deletes an application
 func (c *Client) DeleteApplication(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/applications/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/applications/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -199,7 +199,7 @@ func (c *Client) DeleteApplication(id string) (*SimpleResponse, error) {
 
 // GetApplicationLogAuth returns an application log auth
 func (c *Client) GetApplicationLogAuth(id string) (string, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/applications/%s/log_auth", id))
+	resp, err := c.SendGetRequest(pathf("/v2/applications/%s/log_auth", id))
 	if err != nil {
 		return "", decodeError(err)
 	}

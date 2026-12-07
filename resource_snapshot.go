@@ -3,7 +3,6 @@ package civogo
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"time"
 )
 
@@ -95,7 +94,7 @@ func (c *Client) ListResourceSnapshots() ([]ResourceSnapshot, error) {
 
 // GetResourceSnapshot retrieves a specific resource snapshot by ID
 func (c *Client) GetResourceSnapshot(id string) (*ResourceSnapshot, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/resourcesnapshots/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/resourcesnapshots/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -110,7 +109,7 @@ func (c *Client) GetResourceSnapshot(id string) (*ResourceSnapshot, error) {
 
 // UpdateResourceSnapshot updates a resource snapshot
 func (c *Client) UpdateResourceSnapshot(id string, req *UpdateResourceSnapshotRequest) (*ResourceSnapshot, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/resourcesnapshots/%s", id), req)
+	body, err := c.SendPutRequest(pathf("/v2/resourcesnapshots/%s", id), req)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -125,7 +124,7 @@ func (c *Client) UpdateResourceSnapshot(id string, req *UpdateResourceSnapshotRe
 
 // DeleteResourceSnapshot deletes a resource snapshot
 func (c *Client) DeleteResourceSnapshot(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/resourcesnapshots/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/resourcesnapshots/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -135,7 +134,7 @@ func (c *Client) DeleteResourceSnapshot(id string) (*SimpleResponse, error) {
 
 // RestoreResourceSnapshot restores a resource from a snapshot
 func (c *Client) RestoreResourceSnapshot(id string, req *RestoreResourceSnapshotRequest) (*ResourceSnapshotRestore, error) {
-	body, err := c.SendPostRequest(fmt.Sprintf("/v2/resourcesnapshots/%s/restore", id), req)
+	body, err := c.SendPostRequest(pathf("/v2/resourcesnapshots/%s/restore", id), req)
 	if err != nil {
 		return nil, decodeError(err)
 	}

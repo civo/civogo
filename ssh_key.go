@@ -47,7 +47,7 @@ func (c *Client) NewSSHKey(name string, publicKey string) (*SimpleResponse, erro
 
 // UpdateSSHKey update a SSH key record
 func (c *Client) UpdateSSHKey(name string, sshKeyID string) (*SSHKey, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/sshkeys/%s", sshKeyID), map[string]string{
+	resp, err := c.SendPutRequest(pathf("/v2/sshkeys/%s", sshKeyID), map[string]string{
 		"name": name,
 	})
 	if err != nil {
@@ -98,7 +98,7 @@ func (c *Client) FindSSHKey(search string) (*SSHKey, error) {
 
 // DeleteSSHKey deletes an SSH key
 func (c *Client) DeleteSSHKey(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/sshkeys/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/sshkeys/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

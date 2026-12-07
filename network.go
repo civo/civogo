@@ -121,7 +121,7 @@ func (c *Client) GetDefaultNetwork() (*Network, error) {
 
 // GetNetwork gets a network with ID
 func (c *Client) GetNetwork(id string) (*Network, error) {
-	resp, err := c.SendGetRequest("/v2/networks/" + id)
+	resp, err := c.SendGetRequest(pathf("/v2/networks/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -199,7 +199,7 @@ func (c *Client) FindNetwork(search string) (*Network, error) {
 // RenameNetwork renames an existing private network
 func (c *Client) RenameNetwork(label, id string) (*NetworkResult, error) {
 	nc := NetworkConfig{Label: label, Region: c.Region}
-	body, err := c.SendPutRequest("/v2/networks/"+id, nc)
+	body, err := c.SendPutRequest(pathf("/v2/networks/%s", id), nc)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -214,7 +214,7 @@ func (c *Client) RenameNetwork(label, id string) (*NetworkResult, error) {
 
 // DeleteNetwork deletes a private network
 func (c *Client) DeleteNetwork(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/networks/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/networks/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -224,7 +224,7 @@ func (c *Client) DeleteNetwork(id string) (*SimpleResponse, error) {
 
 // GetSubnet gets a subnet with ID
 func (c *Client) GetSubnet(networkID, subnetID string) (*Subnet, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/networks/%s/subnets/", networkID) + subnetID)
+	resp, err := c.SendGetRequest(pathf("/v2/networks/%s/subnets/%s", networkID, subnetID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -236,7 +236,7 @@ func (c *Client) GetSubnet(networkID, subnetID string) (*Subnet, error) {
 
 // ListSubnets list all subnets for a private network
 func (c *Client) ListSubnets(networkID string) ([]Subnet, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/networks/%s/subnets", networkID))
+	resp, err := c.SendGetRequest(pathf("/v2/networks/%s/subnets", networkID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -251,7 +251,7 @@ func (c *Client) ListSubnets(networkID string) ([]Subnet, error) {
 
 // CreateSubnet creates a new subnet for a private network
 func (c *Client) CreateSubnet(networkID string, subnet SubnetConfig) (*Subnet, error) {
-	body, err := c.SendPostRequest(fmt.Sprintf("/v2/networks/%s/subnets", networkID), subnet)
+	body, err := c.SendPostRequest(pathf("/v2/networks/%s/subnets", networkID), subnet)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -300,7 +300,7 @@ func (c *Client) FindSubnet(search, networkID string) (*Subnet, error) {
 
 // AttachSubnetToInstance attaches a subnet to an instance
 func (c *Client) AttachSubnetToInstance(networkID, subnetID string, route *CreateRoute) (*Route, error) {
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/networks/%s/subnets/%s/routes", networkID, subnetID), route)
+	resp, err := c.SendPostRequest(pathf("/v2/networks/%s/subnets/%s/routes", networkID, subnetID), route)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -315,7 +315,7 @@ func (c *Client) AttachSubnetToInstance(networkID, subnetID string, route *Creat
 
 // DetachSubnetFromInstance detaches a subnet from an instance
 func (c *Client) DetachSubnetFromInstance(networkID, subnetID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/networks/%s/subnets/%s/routes", networkID, subnetID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/networks/%s/subnets/%s/routes", networkID, subnetID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -327,7 +327,7 @@ func (c *Client) DetachSubnetFromInstance(networkID, subnetID string) (*SimpleRe
 
 // DeleteSubnet deletes a subnet
 func (c *Client) DeleteSubnet(networkID, subnetID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/networks/%s/subnets/%s", networkID, subnetID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/networks/%s/subnets/%s", networkID, subnetID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -352,7 +352,7 @@ func (c *Client) CreateNetwork(nc NetworkConfig) (*NetworkResult, error) {
 
 // UpdateNetwork updates an existing network
 func (c *Client) UpdateNetwork(id string, nc NetworkConfig) (*NetworkResult, error) {
-	body, err := c.SendPutRequest("/v2/networks/"+id, nc)
+	body, err := c.SendPutRequest(pathf("/v2/networks/%s", id), nc)
 	if err != nil {
 		return nil, decodeError(err)
 	}
