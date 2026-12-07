@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/civo/civogo/utils"
 )
@@ -87,10 +89,30 @@ func NewClientWithURL(apiKey, civoAPIURL, region string) (*Client, error) {
 		APIKey:    apiKey,
 		Region:    region,
 		httpClient: &http.Client{
-			Transport: http.DefaultTransport.(*http.Transport).Clone(),
+			Transport: newTransport(),
 		},
 	}
 	return client, nil
+}
+
+// newTransport copies http.DefaultTransport, or builds one with the same
+// settings when the program has replaced it with another http.RoundTripper.
+func newTransport() *http.Transport {
+	if transport, ok := http.DefaultTransport.(*http.Transport); ok {
+		return transport.Clone()
+	}
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
 }
 
 // NewClient initializes a Client connecting to the production API

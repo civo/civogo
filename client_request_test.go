@@ -313,23 +313,41 @@ func TestSendRequestKeepsHTTPClientTransport(t *testing.T) {
 	}
 }
 
+type wrappedTransport struct{ http.RoundTripper }
+
 func TestNewClientWithURLTransport(t *testing.T) {
-	client, err := NewClientWithURL("key", "https://api.example.com", "LON1")
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name             string
+		defaultTransport http.RoundTripper
+	}{
+		{"default transport", http.DefaultTransport},
+		{"wrapped default transport", wrappedTransport{http.DefaultTransport}},
 	}
-	transport, ok := client.httpClient.Transport.(*http.Transport)
-	if !ok {
-		t.Fatalf("got transport %T, want *http.Transport", client.httpClient.Transport)
-	}
-	if transport == http.DefaultTransport {
-		t.Error("the client shares http.DefaultTransport instead of its own copy")
-	}
-	if transport.Proxy == nil {
-		t.Error("the transport does not read the proxy from the environment")
-	}
-	if transport.IdleConnTimeout == 0 || transport.TLSHandshakeTimeout == 0 {
-		t.Errorf("got IdleConnTimeout %v, TLSHandshakeTimeout %v, want both set", transport.IdleConnTimeout, transport.TLSHandshakeTimeout)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			original := http.DefaultTransport
+			http.DefaultTransport = tc.defaultTransport
+			t.Cleanup(func() { http.DefaultTransport = original })
+
+			client, err := NewClientWithURL("key", "https://api.example.com", "LON1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			transport, ok := client.httpClient.Transport.(*http.Transport)
+			if !ok {
+				t.Fatalf("got transport %T, want *http.Transport", client.httpClient.Transport)
+			}
+			if transport == original {
+				t.Error("the client shares http.DefaultTransport instead of its own copy")
+			}
+			if transport.Proxy == nil {
+				t.Error("the transport does not read the proxy from the environment")
+			}
+			if transport.DialContext == nil || transport.IdleConnTimeout == 0 || transport.TLSHandshakeTimeout == 0 {
+				t.Errorf("got DialContext set %v, IdleConnTimeout %v, TLSHandshakeTimeout %v, want all set",
+					transport.DialContext != nil, transport.IdleConnTimeout, transport.TLSHandshakeTimeout)
+			}
+		})
 	}
 }
 

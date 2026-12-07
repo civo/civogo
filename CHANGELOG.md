@@ -25,7 +25,8 @@ Unreleased
 * The HTTP client keeps its transport between requests, so connections are
   reused and the proxy from the environment applies. The transport starts
   from `http.DefaultTransport`'s dial, TLS handshake and idle connection
-  timeouts.
+  timeouts, or from the same settings when the program has replaced
+  `http.DefaultTransport` with a wrapper.
 * Requests no longer send `Content-Encoding: gzip` with uncompressed bodies.
 * `decodeError` no longer panics when the API returns a non-string `reason`
   or `details`.
