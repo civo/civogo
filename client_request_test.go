@@ -164,6 +164,9 @@ func TestSendRequests(t *testing.T) {
 					t.Errorf("header %s = %q, want %q", name, v, want)
 				}
 			}
+			if v := got.header.Get("Content-Encoding"); v != "" {
+				t.Errorf("header Content-Encoding = %q for an uncompressed body", v)
+			}
 		})
 	}
 }
@@ -287,5 +290,66 @@ func checkMethodErrors(t *testing.T, cases []methodErrorCase) {
 				t.Error("expected a decode error")
 			}
 		})
+	}
+}
+
+func TestSendRequestKeepsHTTPClientTransport(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewClientForTestingWithServer(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := client.httpClient.Transport
+
+	if _, err := client.SendGetRequest("/v2/things"); err != nil {
+		t.Fatal(err)
+	}
+
+	if client.httpClient.Transport != transport {
+		t.Error("sending a request replaced the HTTP client's transport")
+	}
+}
+
+func TestNewClientWithURLUsesProxyFromEnvironment(t *testing.T) {
+	client, err := NewClientWithURL("key", "https://api.example.com", "LON1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport, ok := client.httpClient.Transport.(*http.Transport)
+	if !ok || transport.Proxy == nil {
+		t.Fatalf("got transport %#v, want one that reads the proxy from the environment", client.httpClient.Transport)
+	}
+}
+
+func TestClientForTestingReportsEachUnmatchedRequest(t *testing.T) {
+	const unmatched = `{"result": "failed to find a matching request"}`
+
+	client, server, err := NewClientForTesting(map[string]string{"/v2/matched": `{"result":"success"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if _, err := client.SendGetRequest("/v2/matched"); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := client.SendGetRequest("/v2/other"); string(resp) != unmatched {
+		t.Errorf("NewClientForTesting: unmatched request after a match got %q, want %q", resp, unmatched)
+	}
+
+	advanced, advancedServer, err := NewAdvancedClientForTesting([]ConfigAdvanceClientForTesting{
+		{Method: "GET", Value: []ValueAdvanceClientForTesting{{URL: "/v2/matched", ResponseBody: `{"result":"success"}`}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer advancedServer.Close()
+	if _, err := advanced.SendGetRequest("/v2/matched"); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := advanced.SendGetRequest("/v2/other"); string(resp) != unmatched {
+		t.Errorf("NewAdvancedClientForTesting: unmatched request after a match got %q, want %q", resp, unmatched)
 	}
 }

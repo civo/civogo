@@ -104,9 +104,9 @@ func NewClient(apiKey, region string) (*Client, error) {
 
 // NewAdvancedClientForTesting initializes a Client connecting to a local test server and allows for specifying methods
 func NewAdvancedClientForTesting(responses []ConfigAdvanceClientForTesting) (*Client, *httptest.Server, error) {
-	var responseSent bool
-
 	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		var responseSent bool
+
 		body, err := io.ReadAll(req.Body)
 		if err != nil {
 			log.Printf("Error reading body: %v", err)
@@ -152,9 +152,9 @@ func NewAdvancedClientForTesting(responses []ConfigAdvanceClientForTesting) (*Cl
 
 // NewClientForTesting initializes a Client connecting to a local test server
 func NewClientForTesting(responses map[string]string) (*Client, *httptest.Server, error) {
-	var responseSent bool
-
 	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		var responseSent bool
+
 		for url, response := range responses {
 			if strings.Contains(req.URL.String(), url) {
 				responseSent = true
@@ -238,12 +238,7 @@ func (c *Client) sendRequest(req *http.Request) ([]byte, error) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.UserAgent)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Content-Encoding", "gzip")
 	req.Header.Set("Authorization", fmt.Sprintf("bearer %s", c.APIKey))
-
-	c.httpClient.Transport = &http.Transport{
-		DisableCompression: false,
-	}
 
 	// Add the region param for all methods that might require it.
 	// It's generally safe to add as an unused query param if not needed by a specific endpoint.
