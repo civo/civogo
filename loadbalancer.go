@@ -136,7 +136,7 @@ func (c *Client) ListLoadBalancers() ([]LoadBalancer, error) {
 
 // GetLoadBalancer returns a load balancer
 func (c *Client) GetLoadBalancer(id string) (*LoadBalancer, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/loadbalancers/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/loadbalancers/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -200,7 +200,7 @@ func (c *Client) CreateLoadBalancer(r *LoadBalancerConfig) (*LoadBalancer, error
 
 // UpdateLoadBalancer updates a load balancer
 func (c *Client) UpdateLoadBalancer(id string, r *LoadBalancerUpdateConfig) (*LoadBalancer, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/loadbalancers/%s", id), r)
+	body, err := c.SendPutRequest(pathf("/v2/loadbalancers/%s", id), r)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -215,7 +215,7 @@ func (c *Client) UpdateLoadBalancer(id string, r *LoadBalancerUpdateConfig) (*Lo
 
 // DeleteLoadBalancer deletes a load balancer
 func (c *Client) DeleteLoadBalancer(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/loadbalancers/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/loadbalancers/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

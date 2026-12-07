@@ -185,8 +185,27 @@ func NewClientForTestingWithServer(server *httptest.Server) (*Client, error) {
 	return client, err
 }
 
+// pathf formats an API request path, escaping each value so that it stays a
+// single path segment.
+func pathf(format string, segments ...string) string {
+	escaped := make([]any, len(segments))
+	for i, segment := range segments {
+		escaped[i] = url.PathEscape(segment)
+	}
+	return fmt.Sprintf(format, escaped...)
+}
+
 func (c *Client) prepareClientURL(requestURL string) (*url.URL, error) {
-	return url.Parse(c.BaseURL.String() + requestURL)
+	u, err := url.Parse(c.BaseURL.String() + requestURL)
+	if err != nil {
+		return nil, err
+	}
+	for _, segment := range strings.Split(u.EscapedPath(), "/") {
+		if segment == "." || segment == ".." {
+			return nil, fmt.Errorf("request path %q contains a dot segment", requestURL)
+		}
+	}
+	return u, nil
 }
 
 func (c *Client) sendRequest(req *http.Request) ([]byte, error) {

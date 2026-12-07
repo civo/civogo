@@ -65,7 +65,7 @@ func (c *Client) ListObjectStoreCredentials(page, perPage int) (*PaginatedObject
 
 // GetObjectStoreCredential finds an objectstore credential by the full ID
 func (c *Client) GetObjectStoreCredential(id string) (*ObjectStoreCredential, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/objectstore/credentials/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/objectstore/credentials/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -145,7 +145,7 @@ func (c *Client) NewObjectStoreCredential(v *CreateObjectStoreCredentialRequest)
 
 // UpdateObjectStoreCredential updates an objectstore credential
 func (c *Client) UpdateObjectStoreCredential(id string, v *UpdateObjectStoreCredentialRequest) (*ObjectStoreCredential, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/objectstore/credentials/%s", id), v)
+	resp, err := c.SendPutRequest(pathf("/v2/objectstore/credentials/%s", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -160,7 +160,7 @@ func (c *Client) UpdateObjectStoreCredential(id string, v *UpdateObjectStoreCred
 
 // DeleteObjectStoreCredential deletes an objectstore credential
 func (c *Client) DeleteObjectStoreCredential(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/objectstore/credentials/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/objectstore/credentials/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

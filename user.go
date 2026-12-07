@@ -39,7 +39,7 @@ type UserEverything struct {
 
 // GetUserEverything returns the organisation associated with the current account
 func (c *Client) GetUserEverything(userID string) (*UserEverything, error) {
-	resp, err := c.SendGetRequest("/v2/users/" + userID + "/everything")
+	resp, err := c.SendGetRequest(pathf("/v2/users/%s/everything", userID))
 	if err != nil {
 		return nil, decodeError(err)
 	}

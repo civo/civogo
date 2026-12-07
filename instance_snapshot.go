@@ -3,7 +3,6 @@ package civogo
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"time"
 )
 
@@ -51,7 +50,7 @@ type RestoreInstanceSnapshotParams struct {
 
 // CreateInstanceSnapshot creates a new snapshot of an instance
 func (c *Client) CreateInstanceSnapshot(instanceID string, params *CreateInstanceSnapshotParams) (*InstanceSnapshot, error) {
-	url := fmt.Sprintf("/v2/instances/%s/snapshots", instanceID)
+	url := pathf("/v2/instances/%s/snapshots", instanceID)
 	resp, err := c.SendPostRequest(url, params)
 	if err != nil {
 		return nil, decodeError(err)
@@ -67,7 +66,7 @@ func (c *Client) CreateInstanceSnapshot(instanceID string, params *CreateInstanc
 
 // GetInstanceSnapshot gets a snapshot of an instance by ID or name
 func (c *Client) GetInstanceSnapshot(instanceID, snapshotID string) (*InstanceSnapshot, error) {
-	url := fmt.Sprintf("/v2/instances/%s/snapshots/%s", instanceID, snapshotID)
+	url := pathf("/v2/instances/%s/snapshots/%s", instanceID, snapshotID)
 	resp, err := c.SendGetRequest(url)
 	if err != nil {
 		return nil, decodeError(err)
@@ -83,7 +82,7 @@ func (c *Client) GetInstanceSnapshot(instanceID, snapshotID string) (*InstanceSn
 
 // ListInstanceSnapshots lists all snapshots for an instance
 func (c *Client) ListInstanceSnapshots(instanceID string) ([]InstanceSnapshot, error) {
-	url := fmt.Sprintf("/v2/instances/%s/snapshots", instanceID)
+	url := pathf("/v2/instances/%s/snapshots", instanceID)
 	resp, err := c.SendGetRequest(url)
 	if err != nil {
 		return nil, decodeError(err)
@@ -99,7 +98,7 @@ func (c *Client) ListInstanceSnapshots(instanceID string) ([]InstanceSnapshot, e
 
 // UpdateInstanceSnapshot updates a snapshot of an instance
 func (c *Client) UpdateInstanceSnapshot(instanceID, snapshotID string, params *UpdateInstanceSnapshotParams) (*InstanceSnapshot, error) {
-	url := fmt.Sprintf("/v2/instances/%s/snapshots/%s", instanceID, snapshotID)
+	url := pathf("/v2/instances/%s/snapshots/%s", instanceID, snapshotID)
 	resp, err := c.SendPutRequest(url, params)
 	if err != nil {
 		return nil, decodeError(err)
@@ -115,7 +114,7 @@ func (c *Client) UpdateInstanceSnapshot(instanceID, snapshotID string, params *U
 
 // DeleteInstanceSnapshot deletes a snapshot of an instance
 func (c *Client) DeleteInstanceSnapshot(instanceID, snapshotID string) error {
-	url := fmt.Sprintf("/v2/instances/%s/snapshots/%s", instanceID, snapshotID)
+	url := pathf("/v2/instances/%s/snapshots/%s", instanceID, snapshotID)
 	_, err := c.SendDeleteRequest(url)
 	if err != nil {
 		return decodeError(err)
@@ -126,7 +125,7 @@ func (c *Client) DeleteInstanceSnapshot(instanceID, snapshotID string) error {
 
 // RestoreInstanceSnapshot restores a snapshot of an instance
 func (c *Client) RestoreInstanceSnapshot(instanceID, snapshotID string, params *RestoreInstanceSnapshotParams) (*InstanceRestoreInfo, error) {
-	url := fmt.Sprintf("/v2/instances/%s/snapshots/%s/restore", instanceID, snapshotID)
+	url := pathf("/v2/instances/%s/snapshots/%s/restore", instanceID, snapshotID)
 	body, err := c.SendPostRequest(url, params)
 	if err != nil {
 		return nil, decodeError(err)

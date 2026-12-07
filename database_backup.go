@@ -64,7 +64,7 @@ type DatabaseBackupUpdateRequest struct {
 // The merged response has Page=1, Pages=1, PerPage=len(Items).
 func (c *Client) ListDatabaseBackup(did string) (*PaginatedDatabaseBackup, error) {
 	items, err := paginateAll("databases/"+did+"/backups", func(page, perPage int) ([]DatabaseBackup, int, error) {
-		resp, err := c.SendGetRequest(fmt.Sprintf("/v2/databases/%s/backups?page=%d&per_page=%d", did, page, perPage))
+		resp, err := c.SendGetRequest(pathf("/v2/databases/%s/backups", did) + fmt.Sprintf("?page=%d&per_page=%d", page, perPage))
 		if err != nil {
 			return nil, 0, decodeError(err)
 		}
@@ -82,7 +82,7 @@ func (c *Client) ListDatabaseBackup(did string) (*PaginatedDatabaseBackup, error
 
 // UpdateDatabaseBackup update database backup
 func (c *Client) UpdateDatabaseBackup(did string, v *DatabaseBackupUpdateRequest) (*DatabaseBackup, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/databases/%s/backups", did), v)
+	body, err := c.SendPutRequest(pathf("/v2/databases/%s/backups", did), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -97,7 +97,7 @@ func (c *Client) UpdateDatabaseBackup(did string, v *DatabaseBackupUpdateRequest
 
 // CreateDatabaseBackup create database backup
 func (c *Client) CreateDatabaseBackup(did string, v *DatabaseBackupCreateRequest) (*DatabaseBackup, error) {
-	body, err := c.SendPostRequest(fmt.Sprintf("/v2/databases/%s/backups", did), v)
+	body, err := c.SendPostRequest(pathf("/v2/databases/%s/backups", did), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -112,7 +112,7 @@ func (c *Client) CreateDatabaseBackup(did string, v *DatabaseBackupCreateRequest
 
 // DeleteDatabaseBackup deletes a database backup
 func (c *Client) DeleteDatabaseBackup(dbid, id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/databases/%s/backups/%s", dbid, id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/databases/%s/backups/%s", dbid, id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -122,7 +122,7 @@ func (c *Client) DeleteDatabaseBackup(dbid, id string) (*SimpleResponse, error) 
 
 // GetDatabaseBackup finds a database by the database UUID
 func (c *Client) GetDatabaseBackup(dbid, id string) (*DatabaseBackup, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/databases/%s/backups/%s", dbid, id))
+	resp, err := c.SendGetRequest(pathf("/v2/databases/%s/backups/%s", dbid, id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

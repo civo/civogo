@@ -179,7 +179,7 @@ func (c *Client) GetDNSDomain(name string) (*DNSDomain, error) {
 
 // UpdateDNSDomain updates the provided domain with name
 func (c *Client) UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, error) {
-	url := fmt.Sprintf("/v2/dns/%s", d.ID)
+	url := pathf("/v2/dns/%s", d.ID)
 	dc := &dnsDomainConfig{Name: name}
 	body, err := c.SendPutRequest(url, dc)
 	if err != nil {
@@ -196,7 +196,7 @@ func (c *Client) UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, error) 
 
 // VerifyDNSDomain checks the domain's ownership TXT record and marks it verified
 func (c *Client) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
-	url := fmt.Sprintf("/v2/dns/%s/verify", d.ID)
+	url := pathf("/v2/dns/%s/verify", d.ID)
 	body, err := c.SendPostRequest(url, map[string]string{})
 	if err != nil {
 		return nil, decodeError(err)
@@ -212,7 +212,7 @@ func (c *Client) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
 
 // DeleteDNSDomain deletes the Domain that matches the name
 func (c *Client) DeleteDNSDomain(d *DNSDomain) (*SimpleResponse, error) {
-	url := fmt.Sprintf("/v2/dns/%s", d.ID)
+	url := pathf("/v2/dns/%s", d.ID)
 	resp, err := c.SendDeleteRequest(url)
 	if err != nil {
 		return nil, decodeError(err)
@@ -227,7 +227,7 @@ func (c *Client) CreateDNSRecord(domainID string, r *DNSRecordConfig) (*DNSRecor
 		return nil, fmt.Errorf("r.DomainID is empty")
 	}
 
-	url := fmt.Sprintf("/v2/dns/%s/records", domainID)
+	url := pathf("/v2/dns/%s/records", domainID)
 	body, err := c.SendPostRequest(url, r)
 	if err != nil {
 		return nil, decodeError(err)
@@ -243,7 +243,7 @@ func (c *Client) CreateDNSRecord(domainID string, r *DNSRecordConfig) (*DNSRecor
 
 // ListDNSRecords returns all the records associated with domainID
 func (c *Client) ListDNSRecords(dnsDomainID string) ([]DNSRecord, error) {
-	url := fmt.Sprintf("/v2/dns/%s/records", dnsDomainID)
+	url := pathf("/v2/dns/%s/records", dnsDomainID)
 	resp, err := c.SendGetRequest(url)
 	if err != nil {
 		return nil, decodeError(err)
@@ -276,7 +276,7 @@ func (c *Client) GetDNSRecord(domainID, domainRecordID string) (*DNSRecord, erro
 
 // UpdateDNSRecord updates the DNS record
 func (c *Client) UpdateDNSRecord(r *DNSRecord, rc *DNSRecordConfig) (*DNSRecord, error) {
-	url := fmt.Sprintf("/v2/dns/%s/records/%s", r.DNSDomainID, r.ID)
+	url := pathf("/v2/dns/%s/records/%s", r.DNSDomainID, r.ID)
 	body, err := c.SendPutRequest(url, rc)
 	if err != nil {
 		return nil, decodeError(err)
@@ -302,7 +302,7 @@ func (c *Client) DeleteDNSRecord(r *DNSRecord) (*SimpleResponse, error) {
 		return nil, IDisEmptyError.wrap(err)
 	}
 
-	url := fmt.Sprintf("/v2/dns/%s/records/%s", r.DNSDomainID, r.ID)
+	url := pathf("/v2/dns/%s/records/%s", r.DNSDomainID, r.ID)
 	resp, err := c.SendDeleteRequest(url)
 	if err != nil {
 		return nil, decodeError(err)

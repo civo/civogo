@@ -22,7 +22,7 @@ type KubernetesClusterPoolUpdateConfig struct {
 
 // ListKubernetesClusterPools returns all the pools for a kubernetes cluster
 func (c *Client) ListKubernetesClusterPools(cid string) ([]KubernetesPool, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/pools", cid))
+	resp, err := c.SendGetRequest(pathf("/v2/kubernetes/clusters/%s/pools", cid))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -38,7 +38,7 @@ func (c *Client) ListKubernetesClusterPools(cid string) ([]KubernetesPool, error
 // CreateKubernetesClusterPool update a single kubernetes cluster by its full ID
 func (c *Client) CreateKubernetesClusterPool(id string, i *KubernetesClusterPoolConfig) (*SimpleResponse, error) {
 	i.Region = c.Region
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/pools", id), i)
+	resp, err := c.SendPostRequest(pathf("/v2/kubernetes/clusters/%s/pools", id), i)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -47,7 +47,7 @@ func (c *Client) CreateKubernetesClusterPool(id string, i *KubernetesClusterPool
 
 // GetKubernetesClusterPool returns a pool for a kubernetes cluster
 func (c *Client) GetKubernetesClusterPool(cid, pid string) (*KubernetesPool, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/pools/%s", cid, pid))
+	resp, err := c.SendGetRequest(pathf("/v2/kubernetes/clusters/%s/pools/%s", cid, pid))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -96,7 +96,7 @@ func (c *Client) FindKubernetesClusterPool(cid, search string) (*KubernetesPool,
 
 // DeleteKubernetesClusterPoolInstance deletes a instance from pool
 func (c *Client) DeleteKubernetesClusterPoolInstance(cid, pid, id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/pools/%s/instances/%s", cid, pid, id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/kubernetes/clusters/%s/pools/%s/instances/%s", cid, pid, id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -106,7 +106,7 @@ func (c *Client) DeleteKubernetesClusterPoolInstance(cid, pid, id string) (*Simp
 
 // UpdateKubernetesClusterPool updates a pool for a kubernetes cluster
 func (c *Client) UpdateKubernetesClusterPool(cid, pid string, config *KubernetesClusterPoolUpdateConfig) (*KubernetesPool, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/pools/%s", cid, pid), config)
+	resp, err := c.SendPutRequest(pathf("/v2/kubernetes/clusters/%s/pools/%s", cid, pid), config)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -121,7 +121,7 @@ func (c *Client) UpdateKubernetesClusterPool(cid, pid string, config *Kubernetes
 
 // DeleteKubernetesClusterPool delete a pool inside the cluster
 func (c *Client) DeleteKubernetesClusterPool(id, poolID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/pools/%s", id, poolID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/kubernetes/clusters/%s/pools/%s", id, poolID))
 	if err != nil {
 		return nil, decodeError(err)
 	}

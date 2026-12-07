@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -200,7 +201,7 @@ func (c *Client) FindInstance(search string) (*Instance, error) {
 
 // GetInstance returns a single Instance by its full ID
 func (c *Client) GetInstance(id string) (*Instance, error) {
-	resp, err := c.SendGetRequest("/v2/instances/" + id)
+	resp, err := c.SendGetRequest(pathf("/v2/instances/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -251,7 +252,7 @@ func (c *Client) CreateInstance(config *InstanceConfig) (*Instance, error) {
 
 // SetInstanceTags sets the tags for the specified instance
 func (c *Client) SetInstanceTags(i *Instance, tags string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/tags", i.ID), map[string]string{
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/tags", i.ID), map[string]string{
 		"tags":   tags,
 		"region": c.Region,
 	})
@@ -278,7 +279,7 @@ func (c *Client) UpdateInstance(i *Instance) (*SimpleResponse, error) {
 		params["notes_delete"] = "true"
 	}
 
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s", i.ID), params)
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s", i.ID), params)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -290,12 +291,12 @@ func (c *Client) UpdateInstance(i *Instance) (*SimpleResponse, error) {
 // GetInstanceVnc enables and gets the VNC information for an instance
 // duration is optional and follows Go's duration string format (e.g. "30m", "1h", "24h")
 func (c *Client) GetInstanceVnc(id string, duration ...string) (CreateInstanceVncResp, error) {
-	url := fmt.Sprintf("/v2/instances/%s/vnc", id)
+	path := pathf("/v2/instances/%s/vnc", id)
 	if len(duration) > 0 && duration[0] != "" {
-		url = fmt.Sprintf("%s?duration=%s", url, duration[0])
+		path += "?" + url.Values{"duration": {duration[0]}}.Encode()
 	}
 
-	resp, err := c.SendPutRequest(url, map[string]string{
+	resp, err := c.SendPutRequest(path, map[string]string{
 		"region": c.Region,
 	})
 	vnc := CreateInstanceVncResp{}
@@ -310,8 +311,7 @@ func (c *Client) GetInstanceVnc(id string, duration ...string) (CreateInstanceVn
 
 // GetInstanceVncStatus returns the VNC status for an instance
 func (c *Client) GetInstanceVncStatus(id string) (*InstanceVnc, error) {
-	url := fmt.Sprintf("/v2/instances/%s/vnc", id)
-	resp, err := c.SendGetRequest(url)
+	resp, err := c.SendGetRequest(pathf("/v2/instances/%s/vnc", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -324,8 +324,7 @@ func (c *Client) GetInstanceVncStatus(id string) (*InstanceVnc, error) {
 
 // DeleteInstanceVncSession terminates the VNC session for an instance.
 func (c *Client) DeleteInstanceVncSession(id string) (*SimpleResponse, error) {
-	url := fmt.Sprintf("/v2/instances/%s/vnc", id)
-	resp, err := c.SendDeleteRequest(url)
+	resp, err := c.SendDeleteRequest(pathf("/v2/instances/%s/vnc", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -334,7 +333,7 @@ func (c *Client) DeleteInstanceVncSession(id string) (*SimpleResponse, error) {
 
 // DeleteInstance deletes an instance and frees its resources
 func (c *Client) DeleteInstance(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest("/v2/instances/" + id)
+	resp, err := c.SendDeleteRequest(pathf("/v2/instances/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -350,7 +349,7 @@ func (c *Client) RebootInstance(id string) (*SimpleResponse, error) {
 
 // HardRebootInstance harshly reboots an instance (like shutting the power off and booting it again)
 func (c *Client) HardRebootInstance(id string) (*SimpleResponse, error) {
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/instances/%s/hard_reboots", id), map[string]string{
+	resp, err := c.SendPostRequest(pathf("/v2/instances/%s/hard_reboots", id), map[string]string{
 		"region": c.Region,
 	})
 	if err != nil {
@@ -363,7 +362,7 @@ func (c *Client) HardRebootInstance(id string) (*SimpleResponse, error) {
 
 // SoftRebootInstance requests the VM to shut down nicely
 func (c *Client) SoftRebootInstance(id string) (*SimpleResponse, error) {
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/instances/%s/soft_reboots", id), map[string]string{
+	resp, err := c.SendPostRequest(pathf("/v2/instances/%s/soft_reboots", id), map[string]string{
 		"region": c.Region,
 	})
 	if err != nil {
@@ -376,7 +375,7 @@ func (c *Client) SoftRebootInstance(id string) (*SimpleResponse, error) {
 
 // StopInstance shuts the power down to the instance
 func (c *Client) StopInstance(id string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/stop", id), map[string]string{
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/stop", id), map[string]string{
 		"region": c.Region,
 	})
 	if err != nil {
@@ -389,7 +388,7 @@ func (c *Client) StopInstance(id string) (*SimpleResponse, error) {
 
 // StartInstance starts the instance booting from the shutdown state
 func (c *Client) StartInstance(id string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/start", id), map[string]string{
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/start", id), map[string]string{
 		"region": c.Region,
 	})
 	if err != nil {
@@ -403,7 +402,7 @@ func (c *Client) StartInstance(id string) (*SimpleResponse, error) {
 // UpgradeInstance resizes the instance up to the new specification
 // it's not possible to resize the instance to a smaller size
 func (c *Client) UpgradeInstance(id, newSize string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/resize", id), map[string]string{
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/resize", id), map[string]string{
 		"size":   newSize,
 		"region": c.Region,
 	})
@@ -417,7 +416,7 @@ func (c *Client) UpgradeInstance(id, newSize string) (*SimpleResponse, error) {
 
 // MovePublicIPToInstance moves a public IP to the specified instance
 func (c *Client) MovePublicIPToInstance(id, ipAddress string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/ip/%s", id, ipAddress), "")
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/ip/%s", id, ipAddress), "")
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -428,7 +427,7 @@ func (c *Client) MovePublicIPToInstance(id, ipAddress string) (*SimpleResponse, 
 
 // SetInstanceFirewall changes the current firewall for an instance
 func (c *Client) SetInstanceFirewall(id, firewallID string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/firewall", id), map[string]string{
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/firewall", id), map[string]string{
 		"firewall_id": firewallID,
 		"region":      c.Region,
 	})
@@ -442,7 +441,7 @@ func (c *Client) SetInstanceFirewall(id, firewallID string) (*SimpleResponse, er
 
 // EnableRecoveryMode enables recovery mode for the specified instance
 func (c *Client) EnableRecoveryMode(id string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/recovery?region=%s", id, c.Region), nil)
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/recovery", id)+"?region="+url.QueryEscape(c.Region), nil)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -452,7 +451,7 @@ func (c *Client) EnableRecoveryMode(id string) (*SimpleResponse, error) {
 
 // DisableRecoveryMode disables recovery mode for the specified instance
 func (c *Client) DisableRecoveryMode(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/instances/%s/recovery?region=%s", id, c.Region))
+	resp, err := c.SendDeleteRequest(pathf("/v2/instances/%s/recovery", id) + "?region=" + url.QueryEscape(c.Region))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -462,7 +461,7 @@ func (c *Client) DisableRecoveryMode(id string) (*SimpleResponse, error) {
 
 // GetRecoveryStatus gets the recovery status for the specified instance
 func (c *Client) GetRecoveryStatus(id string) (*SimpleResponse, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/instances/%s/recovery", id))
+	resp, err := c.SendGetRequest(pathf("/v2/instances/%s/recovery", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -477,7 +476,7 @@ func (c *Client) UpdateInstanceAllowedIPs(id string, allowedIPs []string) (*Simp
 		"allowed_ips": allowedIPs,
 	}
 	// Send the payload map instead of the raw allowedIPs slice
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/allowed_ips", id), payload)
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/allowed_ips", id), payload)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -490,7 +489,7 @@ func (c *Client) UpdateInstanceBandwidth(id string, bandwidthLimit int) (*Simple
 	payload := map[string]int{
 		"network_bandwidth_limit": bandwidthLimit,
 	}
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/instances/%s/network_bandwidth_limit", id), payload)
+	resp, err := c.SendPutRequest(pathf("/v2/instances/%s/network_bandwidth_limit", id), payload)
 	if err != nil {
 		return nil, decodeError(err)
 	}

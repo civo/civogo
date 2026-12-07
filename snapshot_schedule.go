@@ -135,7 +135,7 @@ func (c *Client) FindSnapshotSchedule(search string) (*SnapshotSchedule, error) 
 
 // GetSnapshotSchedule retrieves a specific snapshot schedule by ID
 func (c *Client) GetSnapshotSchedule(id string) (*SnapshotSchedule, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/resourcesnapshotschedules/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/resourcesnapshotschedules/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -150,7 +150,7 @@ func (c *Client) GetSnapshotSchedule(id string) (*SnapshotSchedule, error) {
 
 // DeleteSnapshotSchedule deletes a snapshot schedule
 func (c *Client) DeleteSnapshotSchedule(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/resourcesnapshotschedules/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/resourcesnapshotschedules/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -160,7 +160,7 @@ func (c *Client) DeleteSnapshotSchedule(id string) (*SimpleResponse, error) {
 
 // UpdateSnapshotSchedule updates a snapshot schedule
 func (c *Client) UpdateSnapshotSchedule(id string, r *UpdateSnapshotScheduleRequest) (*SnapshotSchedule, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/resourcesnapshotschedules/%s", id), r)
+	body, err := c.SendPutRequest(pathf("/v2/resourcesnapshotschedules/%s", id), r)
 	if err != nil {
 		return nil, decodeError(err)
 	}

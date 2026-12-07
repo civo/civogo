@@ -271,7 +271,7 @@ func (c *Client) NewKubernetesClusters(kc *KubernetesClusterConfig) (*Kubernetes
 
 // GetKubernetesCluster returns a single kubernetes cluster by its full ID
 func (c *Client) GetKubernetesCluster(id string) (*KubernetesCluster, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/kubernetes/clusters/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -286,7 +286,7 @@ func (c *Client) GetKubernetesCluster(id string) (*KubernetesCluster, error) {
 // UpdateKubernetesCluster update a single kubernetes cluster by its full ID
 func (c *Client) UpdateKubernetesCluster(id string, i *KubernetesClusterConfig) (*KubernetesCluster, error) {
 	i.Region = c.Region
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s", id), i)
+	resp, err := c.SendPutRequest(pathf("/v2/kubernetes/clusters/%s", id), i)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -315,7 +315,7 @@ func (c *Client) ListKubernetesMarketplaceApplications() ([]KubernetesMarketplac
 
 // DeleteKubernetesCluster deletes a cluster
 func (c *Client) DeleteKubernetesCluster(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/kubernetes/clusters/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -325,7 +325,7 @@ func (c *Client) DeleteKubernetesCluster(id string) (*SimpleResponse, error) {
 
 // RecycleKubernetesCluster create a new cluster of kubernetes
 func (c *Client) RecycleKubernetesCluster(id string, hostname string) (*SimpleResponse, error) {
-	body, err := c.SendPostRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/recycle", id), map[string]string{
+	body, err := c.SendPostRequest(pathf("/v2/kubernetes/clusters/%s/recycle", id), map[string]string{
 		"hostname": hostname,
 		"region":   c.Region,
 	})
@@ -353,7 +353,7 @@ func (c *Client) ListAvailableKubernetesVersions() ([]KubernetesVersion, error) 
 
 // ListKubernetesClusterInstances returns all cluster instances
 func (c *Client) ListKubernetesClusterInstances(id string) ([]Instance, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/kubernetes/clusters/%s/instances", id))
+	resp, err := c.SendGetRequest(pathf("/v2/kubernetes/clusters/%s/instances", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

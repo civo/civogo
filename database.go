@@ -146,7 +146,7 @@ func (c *Client) ListDatabases() (*PaginatedDatabases, error) {
 
 // GetDatabase finds a database by the database UUID
 func (c *Client) GetDatabase(id string) (*Database, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/databases/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/databases/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -161,7 +161,7 @@ func (c *Client) GetDatabase(id string) (*Database, error) {
 
 // DeleteDatabase deletes a database
 func (c *Client) DeleteDatabase(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/databases/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/databases/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -186,7 +186,7 @@ func (c *Client) NewDatabase(v *CreateDatabaseRequest) (*Database, error) {
 
 // UpdateDatabase updates a database
 func (c *Client) UpdateDatabase(id string, v *UpdateDatabaseRequest) (*Database, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/databases/%s", id), v)
+	body, err := c.SendPutRequest(pathf("/v2/databases/%s", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -250,7 +250,7 @@ func (c *Client) ListDBVersions() (map[string][]SupportedSoftwareVersion, error)
 
 // RestoreDatabase restore a database
 func (c *Client) RestoreDatabase(id string, v *RestoreDatabaseRequest) (*SimpleResponse, error) {
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/databases/%s/restore", id), v)
+	resp, err := c.SendPostRequest(pathf("/v2/databases/%s/restore", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
