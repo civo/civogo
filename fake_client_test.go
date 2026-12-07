@@ -326,14 +326,12 @@ func expectFakeSuccess(t *testing.T, resp *SimpleResponse, err error) {
 	}
 }
 
-func expectFakeFailed(t *testing.T, resp *SimpleResponse, err error) {
+func expectFakeMissing(t *testing.T, resp *SimpleResponse, err error, want constError) {
 	t.Helper()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if resp != nil {
+		t.Errorf("expected no response for a missing item, got %+v", resp)
 	}
-	if resp == nil || resp.Result != "failed" {
-		t.Fatalf("expected a failed result, got %+v", resp)
-	}
+	expectFakeErrIs(t, err, want)
 }
 
 func fakeClientNoErr(t *testing.T, err error) {
@@ -586,7 +584,7 @@ func TestFakeClientFirewalls(t *testing.T) {
 	}
 
 	resp, err = c.DeleteFirewall("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseFirewallNotFoundError)
 	if len(c.Firewalls) != 1 {
 		t.Errorf("deleting a missing firewall changed the list: %+v", c.Firewalls)
 	}
@@ -635,7 +633,7 @@ func TestFakeClientFirewallRules(t *testing.T) {
 	expectFakeErrIs(t, err, ZeroMatchesError)
 
 	resp, err := c.DeleteFirewallRule("fw-1", "missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, ZeroMatchesError)
 	if len(c.FirewallRules) != 2 {
 		t.Errorf("deleting a missing rule changed the list: %+v", c.FirewallRules)
 	}
@@ -798,7 +796,7 @@ func TestFakeClientDeleteInstance(t *testing.T) {
 	c.Instances = []Instance{{ID: "i-1"}, {ID: "i-2"}}
 
 	resp, err := c.DeleteInstance("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseInstanceNotFoundError)
 	if len(c.Instances) != 2 {
 		t.Fatalf("deleting a missing instance changed the list: %+v", c.Instances)
 	}
@@ -908,7 +906,7 @@ func TestFakeClientKubernetesClusters(t *testing.T) {
 	}
 
 	resp, err := c.DeleteKubernetesCluster("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseKubernetesClusterNotFoundError)
 	if len(c.Clusters) != 1 {
 		t.Fatalf("deleting a missing cluster changed the list: %+v", c.Clusters)
 	}
@@ -1117,7 +1115,7 @@ func TestFakeClientNetworks(t *testing.T) {
 	}
 
 	resp, err := c.DeleteNetwork("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseNetworkNotFoundError)
 	if len(c.Networks) != 3 {
 		t.Fatalf("deleting a missing network changed the list: %+v", c.Networks)
 	}
@@ -1158,7 +1156,7 @@ func TestFakeClientSSHKeys(t *testing.T) {
 	}
 
 	resp, err = c.DeleteSSHKey("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseSSHKeyNotFoundError)
 	if len(c.SSHKeys) != 2 {
 		t.Fatalf("deleting a missing key changed the list: %+v", c.SSHKeys)
 	}
@@ -1277,7 +1275,7 @@ func TestFakeClientVolumes(t *testing.T) {
 	}
 
 	resp, err = c.DeleteVolume("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseVolumeNotFoundError)
 	if len(c.Volumes) != 1 {
 		t.Fatalf("deleting a missing volume changed the list: %+v", c.Volumes)
 	}
@@ -1336,7 +1334,7 @@ func TestFakeClientVolumeSnapshots(t *testing.T) {
 	}
 
 	resp, err := c.DeleteVolumeSnapshot("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, ZeroMatchesError)
 	if len(c.VolumeSnapshots) != 2 {
 		t.Fatalf("deleting a missing snapshot changed the list: %+v", c.VolumeSnapshots)
 	}
@@ -1401,7 +1399,7 @@ func TestFakeClientWebhooks(t *testing.T) {
 	}
 
 	resp, err := c.DeleteWebhook("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseWebhookNotFoundError)
 	if len(c.Webhooks) != 1 {
 		t.Fatalf("deleting a missing webhook changed the list: %+v", c.Webhooks)
 	}
@@ -1661,7 +1659,7 @@ func TestFakeClientUpdateAndDeleteLoadBalancer(t *testing.T) {
 	}
 
 	resp, err := c.DeleteLoadBalancer("missing")
-	expectFakeFailed(t, resp, err)
+	expectFakeMissing(t, resp, err, DatabaseLoadBalancerNotFoundError)
 	if len(c.LoadBalancers) != 1 {
 		t.Fatalf("deleting a missing load balancer changed the list: %+v", c.LoadBalancers)
 	}
