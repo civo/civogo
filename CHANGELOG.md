@@ -28,6 +28,9 @@ Unreleased
   timeouts, or from the same settings when the program has replaced
   `http.DefaultTransport` with a wrapper.
 * Requests no longer send `Content-Encoding: gzip` with uncompressed bodies.
+* **Behaviour change**: `FindFirewallRule` and `FindVPCFirewallRule` return
+  the rule whose ID equals the search, like every other `Find*`, instead of
+  `MultipleMatchesError` when that ID is also part of another rule's ID.
 * `decodeError` no longer panics when the API returns a non-string `reason`
   or `details`.
 * The User-Agent reports the version of a module that replaces civogo.
