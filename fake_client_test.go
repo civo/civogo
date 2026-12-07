@@ -672,7 +672,7 @@ func TestFakeClientInstances(t *testing.T) {
 	}
 
 	_, err = c.GetInstance("missing")
-	expectFakeErrIs(t, err, ZeroMatchesError)
+	expectFakeErrIs(t, err, DatabaseInstanceNotFoundError)
 
 	found, err := c.FindInstance("web-1")
 	fakeClientNoErr(t, err)
@@ -873,7 +873,7 @@ func TestFakeClientKubernetesClusters(t *testing.T) {
 	}
 
 	_, err = c.GetKubernetesCluster("missing")
-	expectFakeErrIs(t, err, ZeroMatchesError)
+	expectFakeErrIs(t, err, DatabaseKubernetesClusterNotFoundError)
 
 	list, err := c.ListKubernetesClusters()
 	fakeClientNoErr(t, err)
@@ -2023,6 +2023,15 @@ func TestFakeClientNewFirewallUsesConfig(t *testing.T) {
 	}
 }
 
+func TestFakeClientNewFirewallNilConfig(t *testing.T) {
+	c := newFakeClientT(t)
+	result, err := c.NewFirewall(nil)
+	fakeClientNoErr(t, err)
+	if result.ID == "" || len(c.Firewalls) != 1 {
+		t.Errorf("NewFirewall(nil) = %+v, stored %+v", result, c.Firewalls)
+	}
+}
+
 func TestFakeClientCreateInstanceSSHKeyID(t *testing.T) {
 	c := newFakeClientT(t)
 	instance, err := c.CreateInstance(&InstanceConfig{Hostname: "web", SSHKeyID: "key-1"})
@@ -2046,6 +2055,10 @@ func TestFakeClientIPsStored(t *testing.T) {
 	fakeClientNoErr(t, err)
 	if *got != *first {
 		t.Errorf("GetIP = %+v, want %+v", got, first)
+	}
+	got.Name = "changed"
+	if again, _ := c.GetIP(first.ID); again.Name != "first" {
+		t.Errorf("changing GetIP's result changed the stored IP: %+v", again)
 	}
 
 	found, err := c.FindIP("second")
@@ -2075,14 +2088,58 @@ func TestFakeClientUpdateDNSDomainRenames(t *testing.T) {
 	c := newFakeClientT(t)
 	created, err := c.CreateDNSDomain("example.com")
 	fakeClientNoErr(t, err)
+	other, err := c.CreateDNSDomain("other.com")
+	fakeClientNoErr(t, err)
 
-	updated, err := c.UpdateDNSDomain(created, "example.org")
+	updated, err := c.UpdateDNSDomain(&DNSDomain{ID: created.ID, Name: other.Name}, "example.org")
 	fakeClientNoErr(t, err)
 	if updated.ID != created.ID || updated.Name != "example.org" {
 		t.Errorf("UpdateDNSDomain = %+v", updated)
 	}
 	if _, err := c.GetDNSDomain("example.org"); err != nil {
 		t.Errorf("rename not persisted: %v", err)
+	}
+	if _, err := c.GetDNSDomain("other.com"); err != nil {
+		t.Errorf("UpdateDNSDomain renamed the domain matching by name: %v", err)
+	}
+}
+
+func TestFakeClientDeleteDNSDomainByID(t *testing.T) {
+	c := newFakeClientT(t)
+	created, err := c.CreateDNSDomain("example.com")
+	fakeClientNoErr(t, err)
+
+	resp, err := c.DeleteDNSDomain(&DNSDomain{ID: created.ID})
+	expectFakeSuccess(t, resp, err)
+	if len(c.Domains) != 0 {
+		t.Errorf("domain not deleted: %+v", c.Domains)
+	}
+
+	if _, err := c.DeleteDNSDomain(&DNSDomain{Name: "example.com"}); !errors.Is(err, ErrDNSDomainNotFound) {
+		t.Errorf("DeleteDNSDomain by name only = %v, want ErrDNSDomainNotFound", err)
+	}
+}
+
+func TestFakeClientDNSRecordsMatchDomain(t *testing.T) {
+	c := newFakeClientT(t)
+	record, err := c.CreateDNSRecord("dom-1", &DNSRecordConfig{Type: DNSRecordTypeA, Name: "www", Value: "10.0.0.1"})
+	fakeClientNoErr(t, err)
+	elsewhere := &DNSRecord{ID: record.ID, DNSDomainID: "dom-2"}
+
+	if _, err := c.UpdateDNSRecord(elsewhere, &DNSRecordConfig{Name: "web"}); !errors.Is(err, ErrDNSRecordNotFound) {
+		t.Errorf("UpdateDNSRecord on another domain = %v, want ErrDNSRecordNotFound", err)
+	}
+	if _, err := c.DeleteDNSRecord(elsewhere); !errors.Is(err, ErrDNSRecordNotFound) {
+		t.Errorf("DeleteDNSRecord on another domain = %v, want ErrDNSRecordNotFound", err)
+	}
+
+	_, err = c.DeleteDNSRecord(&DNSRecord{DNSDomainID: "dom-1"})
+	expectFakeErrIs(t, err, IDisEmptyError)
+	_, err = c.DeleteDNSRecord(&DNSRecord{ID: record.ID})
+	expectFakeErrIs(t, err, IDisEmptyError)
+
+	if len(c.DomainRecords) != 1 || c.DomainRecords[0].Name != "www" {
+		t.Errorf("stored records changed: %+v", c.DomainRecords)
 	}
 }
 
@@ -2459,5 +2516,131 @@ func TestFakeClientMissingItemsReturnNotFound(t *testing.T) {
 				t.Errorf("expected a nil response alongside the error, got %+v", resp)
 			}
 		})
+	}
+}
+
+func TestFakeClientLookupsReturnNotFound(t *testing.T) {
+	tests := []struct {
+		name    string
+		call    func(c *FakeClient) error
+		wantErr constError
+	}{
+		{"GetInstance", func(c *FakeClient) error { _, err := c.GetInstance("missing"); return err }, DatabaseInstanceNotFoundError},
+		{"GetKubernetesCluster", func(c *FakeClient) error { _, err := c.GetKubernetesCluster("missing"); return err }, DatabaseKubernetesClusterNotFoundError},
+		{"UpdateKubernetesCluster", func(c *FakeClient) error {
+			_, err := c.UpdateKubernetesCluster("missing", &KubernetesClusterConfig{})
+			return err
+		}, DatabaseKubernetesClusterNotFoundError},
+		{"ListKubernetesClusterInstances", func(c *FakeClient) error { _, err := c.ListKubernetesClusterInstances("missing"); return err }, DatabaseKubernetesClusterNotFoundError},
+		{"RenameFirewall", func(c *FakeClient) error { _, err := c.RenameFirewall("missing", &FirewallConfig{}); return err }, DatabaseFirewallNotFoundError},
+		{"UpdateSSHKey", func(c *FakeClient) error { _, err := c.UpdateSSHKey("name", "missing"); return err }, DatabaseSSHKeyNotFoundError},
+		{"UpdateWebhook", func(c *FakeClient) error { _, err := c.UpdateWebhook("missing", &WebhookConfig{}); return err }, DatabaseWebhookNotFoundError},
+		{"GetDiskImage", func(c *FakeClient) error { _, err := c.GetDiskImage("missing"); return err }, DatabaseDiskImageNotFoundError},
+		{"GetVolume", func(c *FakeClient) error { _, err := c.GetVolume("missing"); return err }, DatabaseVolumeNotFoundError},
+		{"ResizeVolume", func(c *FakeClient) error { _, err := c.ResizeVolume("missing", 10); return err }, DatabaseVolumeNotFoundError},
+		{"AttachVolume", func(c *FakeClient) error { _, err := c.AttachVolume("missing", VolumeAttachConfig{}); return err }, DatabaseVolumeNotFoundError},
+		{"DetachVolume", func(c *FakeClient) error { _, err := c.DetachVolume("missing"); return err }, DatabaseVolumeNotFoundError},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expectFakeErrIs(t, tt.call(newFakeClientT(t)), tt.wantErr)
+		})
+	}
+}
+
+func TestFakeClientDeleteWhileRangingOverList(t *testing.T) {
+	c := newFakeClientT(t)
+	for _, name := range []string{"a", "b", "c"} {
+		_, err := c.NewVolume(&VolumeConfig{Name: name})
+		fakeClientNoErr(t, err)
+		_, err = c.NewIP(&CreateIPRequest{Name: name})
+		fakeClientNoErr(t, err)
+	}
+
+	volumes, err := c.ListVolumes()
+	fakeClientNoErr(t, err)
+	for _, v := range volumes {
+		resp, err := c.DeleteVolume(v.ID)
+		expectFakeSuccess(t, resp, err)
+	}
+
+	ips, err := c.ListIPs()
+	fakeClientNoErr(t, err)
+	for _, ip := range ips.Items {
+		resp, err := c.DeleteIP(ip.ID)
+		expectFakeSuccess(t, resp, err)
+	}
+
+	if len(c.Volumes) != 0 || len(c.IP) != 0 {
+		t.Errorf("left behind volumes %+v and IPs %+v", c.Volumes, c.IP)
+	}
+}
+
+func TestFakeClientResultsDontShareState(t *testing.T) {
+	c := newFakeClientT(t)
+	created, err := c.NewKubernetesClusters(&KubernetesClusterConfig{Name: "prod", NumTargetNodes: 2, TargetNodesSize: "g4s.kube.small"})
+	fakeClientNoErr(t, err)
+	c.Clusters[0].Pools[0].Labels = map[string]string{"role": "web"}
+	poolID := created.Pools[0].ID
+
+	mutateCluster := func(k *KubernetesCluster) {
+		k.Instances[0].Hostname = "changed"
+		mutatePool(&k.Pools[0])
+	}
+	list, err := c.ListKubernetesClusters()
+	fakeClientNoErr(t, err)
+	got, err := c.GetKubernetesCluster(created.ID)
+	fakeClientNoErr(t, err)
+	found, err := c.FindKubernetesCluster("prod")
+	fakeClientNoErr(t, err)
+	updated, err := c.UpdateKubernetesCluster(created.ID, &KubernetesClusterConfig{Name: "prod", NumTargetNodes: 2, TargetNodesSize: "g4s.kube.small"})
+	fakeClientNoErr(t, err)
+	for _, k := range []*KubernetesCluster{created, &list.Items[0], got, found, updated} {
+		mutateCluster(k)
+	}
+
+	pools, err := c.ListKubernetesClusterPools(created.ID)
+	fakeClientNoErr(t, err)
+	pool, err := c.GetKubernetesClusterPool(created.ID, poolID)
+	fakeClientNoErr(t, err)
+	foundPool, err := c.FindKubernetesClusterPool(created.ID, poolID)
+	fakeClientNoErr(t, err)
+	updatedPool, err := c.UpdateKubernetesClusterPool(created.ID, poolID, &KubernetesClusterPoolUpdateConfig{})
+	fakeClientNoErr(t, err)
+	for _, p := range []*KubernetesPool{&pools[0], pool, foundPool, updatedPool} {
+		mutatePool(p)
+	}
+
+	stored := c.Clusters[0]
+	if stored.Instances[0].Hostname == "changed" {
+		t.Error("cluster instances are shared with the store")
+	}
+	if p := stored.Pools[0]; p.Count != 2 || p.Instances[0].Hostname == "changed" || p.Labels["role"] != "web" {
+		t.Errorf("stored pool changed: %+v", p)
+	}
+
+	domain, err := c.CreateDNSDomain("example.com")
+	fakeClientNoErr(t, err)
+	verified, err := c.VerifyDNSDomain(domain)
+	fakeClientNoErr(t, err)
+	verified.Name = "changed"
+	if c.Domains[0].Name != "example.com" {
+		t.Error("VerifyDNSDomain's result is shared with the store")
+	}
+
+	image, err := c.GetDiskImage(c.DiskImage[0].ID)
+	fakeClientNoErr(t, err)
+	image.Name = "changed"
+	if c.DiskImage[0].Name == "changed" {
+		t.Error("GetDiskImage's result is shared with the store")
+	}
+}
+
+func mutatePool(p *KubernetesPool) {
+	p.Count = 99
+	p.Instances[0].Hostname = "changed"
+	if p.Labels != nil {
+		p.Labels["role"] = "changed"
 	}
 }
