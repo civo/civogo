@@ -237,7 +237,7 @@ func (c *Client) IsUsingDefaultRules(firewallID string) (bool, error) {
 	// Retrieve actual firewall rules
 	rules, err := c.ListFirewallRules(firewallID)
 	if err != nil {
-		return false, fmt.Errorf("error retrieving firewall rules: %s", err)
+		return false, fmt.Errorf("error retrieving firewall rules: %w", err)
 	}
 
 	// Compare the actual rules with the default rules

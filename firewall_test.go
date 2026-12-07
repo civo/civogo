@@ -595,7 +595,7 @@ func TestIsUsingDefaultRules(t *testing.T) {
 
 func TestIsUsingDefaultRulesListError(t *testing.T) {
 	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/firewalls/fw-1/rules", Status: 500, Response: `{"status":500}`})
-	if _, err := client.IsUsingDefaultRules("fw-1"); err == nil {
-		t.Error("got nil error when listing rules fails")
+	if _, err := client.IsUsingDefaultRules("fw-1"); !errors.Is(err, InternalServerError) {
+		t.Errorf("got error %v, want %v", err, InternalServerError)
 	}
 }
