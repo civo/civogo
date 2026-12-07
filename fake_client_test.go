@@ -8,6 +8,7 @@ import (
 	"time"
 
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestClienter(t *testing.T) {
@@ -620,15 +621,17 @@ func TestFakeClientFirewallRules(t *testing.T) {
 		t.Errorf("ListFirewallRules = %+v", rules)
 	}
 
-	// The real Client matches on rule ID and the fake on Label; seed a rule where both agree.
-	c.FirewallRules = append(c.FirewallRules, FirewallRule{ID: "allow-http", FirewallID: "fw-2", Label: "allow-http"})
-	found, err := c.FindFirewallRule("fw-2", "allow-http")
+	c.FirewallRules = append(c.FirewallRules, FirewallRule{ID: "rule-http", FirewallID: "fw-2", Label: "allow-http"})
+	found, err := c.FindFirewallRule("fw-2", "rule-http")
 	fakeClientNoErr(t, err)
-	if found.ID != "allow-http" {
+	if found.ID != "rule-http" {
 		t.Errorf("FindFirewallRule ID = %q", found.ID)
 	}
 
-	_, err = c.FindFirewallRule("fw-3", "allow-http")
+	_, err = c.FindFirewallRule("fw-2", "allow-http")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	_, err = c.FindFirewallRule("fw-3", "rule-http")
 	expectFakeErrIs(t, err, ZeroMatchesError)
 
 	resp, err := c.DeleteFirewallRule("fw-1", "missing")
@@ -639,7 +642,7 @@ func TestFakeClientFirewallRules(t *testing.T) {
 
 	resp, err = c.DeleteFirewallRule("fw-1", rule.ID)
 	expectFakeSuccess(t, resp, err)
-	if len(c.FirewallRules) != 1 || c.FirewallRules[0].ID != "allow-http" {
+	if len(c.FirewallRules) != 1 || c.FirewallRules[0].ID != "rule-http" {
 		t.Errorf("rule not removed: %+v", c.FirewallRules)
 	}
 }
@@ -1506,7 +1509,6 @@ func TestFakeClientTeams(t *testing.T) {
 
 func TestFakeClientTeamMembers(t *testing.T) {
 	c := newFakeClientT(t)
-	c.OrganisationTeamMembers = map[string][]TeamMember{}
 
 	members, err := c.AddTeamMember("team-1", "user-1", "instance.create", "role-1")
 	fakeClientNoErr(t, err)
@@ -1667,16 +1669,797 @@ func TestFakeClientUpdateAndDeleteLoadBalancer(t *testing.T) {
 
 func TestFakeClientIPActions(t *testing.T) {
 	c := newFakeClientT(t)
-
-	ip, err := c.UpdateIP("ip-1", &UpdateIPRequest{Name: "renamed"})
+	created, err := c.NewIP(&CreateIPRequest{})
 	fakeClientNoErr(t, err)
-	if ip.Name != "renamed" {
-		t.Errorf("UpdateIP Name = %q", ip.Name)
+	if created.Name != created.IP {
+		t.Errorf("NewIP without a name should default it to the address, got %+v", created)
 	}
 
-	resp, err := c.AssignIP("ip-1", "i-1", "instance", "LON1")
-	expectFakeSuccess(t, resp, err)
+	ip, err := c.UpdateIP(created.ID, &UpdateIPRequest{Name: "renamed"})
+	fakeClientNoErr(t, err)
+	if ip.ID != created.ID || ip.IP != created.IP || ip.Name != "renamed" {
+		t.Errorf("UpdateIP = %+v", ip)
+	}
+	if got, _ := c.GetIP(created.ID); got.Name != "renamed" {
+		t.Errorf("rename not persisted: %+v", got)
+	}
 
-	resp, err = c.UnassignIP("ip-1", "LON1")
+	_, err = c.AssignIP(created.ID, "", "instance", "LON1")
+	if err == nil {
+		t.Error("AssignIP without a resource ID should fail")
+	}
+
+	resp, err := c.AssignIP(created.ID, "i-1", "instance", "LON1")
 	expectFakeSuccess(t, resp, err)
+	if got, _ := c.GetIP(created.ID); got.AssignedTo.ID != "i-1" || got.AssignedTo.Type != "instance" {
+		t.Errorf("assignment not persisted: %+v", got)
+	}
+
+	resp, err = c.UnassignIP(created.ID, "LON1")
+	expectFakeSuccess(t, resp, err)
+	if got, _ := c.GetIP(created.ID); got.AssignedTo != (AssignedTo{}) {
+		t.Errorf("unassignment not persisted: %+v", got)
+	}
+
+	resp, err = c.DeleteIP(created.ID)
+	expectFakeSuccess(t, resp, err)
+	if ips, _ := c.ListIPs(); len(ips.Items) != 0 {
+		t.Errorf("IP still present after delete: %+v", ips.Items)
+	}
+
+	missing := map[string]func() error{
+		"GetIP":      func() error { _, err := c.GetIP(created.ID); return err },
+		"UpdateIP":   func() error { _, err := c.UpdateIP(created.ID, &UpdateIPRequest{Name: "x"}); return err },
+		"DeleteIP":   func() error { _, err := c.DeleteIP(created.ID); return err },
+		"AssignIP":   func() error { _, err := c.AssignIP(created.ID, "i-1", "instance", "LON1"); return err },
+		"UnassignIP": func() error { _, err := c.UnassignIP(created.ID, "LON1"); return err },
+	}
+	for name, call := range missing {
+		t.Run(name+" unknown IP", func(t *testing.T) {
+			expectFakeErrIs(t, call(), ZeroMatchesError)
+		})
+	}
+}
+
+func TestFakeClientAddTeamMemberOnZeroValueClient(t *testing.T) {
+	c := &FakeClient{}
+	members, err := c.AddTeamMember("team-1", "user-1", "", "")
+	fakeClientNoErr(t, err)
+	if len(members) != 1 {
+		t.Errorf("AddTeamMember returned %d members", len(members))
+	}
+}
+
+func TestFakeClientTeamUpdatesPersist(t *testing.T) {
+	c := newFakeClientT(t)
+	team, err := c.CreateTeam("platform")
+	fakeClientNoErr(t, err)
+	_, err = c.RenameTeam(team.ID, "infra")
+	fakeClientNoErr(t, err)
+	if teams, _ := c.ListTeams(); teams[0].Name != "infra" {
+		t.Errorf("RenameTeam not persisted: %+v", teams)
+	}
+	_, err = c.RenameTeam("missing", "x")
+	expectFakeErrIs(t, err, DatabaseTeamNotFoundError)
+}
+
+func TestFakeClientUpdateTeamMemberPersists(t *testing.T) {
+	c := newFakeClientT(t)
+	c.OrganisationTeamMembers = map[string][]TeamMember{"team-1": {{ID: "m-1", TeamID: "team-1", Permissions: "a", Roles: "r1"}}}
+
+	_, err := c.UpdateTeamMember("team-1", "m-1", "*", "r2")
+	fakeClientNoErr(t, err)
+	if listed, _ := c.ListTeamMembers("team-1"); listed[0].Permissions != "*" || listed[0].Roles != "r2" {
+		t.Errorf("UpdateTeamMember not persisted: %+v", listed)
+	}
+}
+
+func TestFakeClientUpdateLoadBalancerPersists(t *testing.T) {
+	c := newFakeClientT(t)
+	lb, err := c.CreateLoadBalancer(&LoadBalancerConfig{Name: "lb", Algorithm: "least_connections"})
+	fakeClientNoErr(t, err)
+
+	updated, err := c.UpdateLoadBalancer(lb.ID, &LoadBalancerUpdateConfig{
+		Name:     "renamed",
+		Backends: []LoadBalancerBackendConfig{{IP: "10.0.0.1", Protocol: "TCP", SourcePort: 80, TargetPort: 8080}},
+	})
+	fakeClientNoErr(t, err)
+	wantBackends := []LoadBalancerBackend{{IP: "10.0.0.1", Protocol: "TCP", SourcePort: 80, TargetPort: 8080}}
+	if !reflect.DeepEqual(updated.Backends, wantBackends) {
+		t.Errorf("returned Backends = %+v", updated.Backends)
+	}
+
+	stored, err := c.GetLoadBalancer(lb.ID)
+	fakeClientNoErr(t, err)
+	if stored.Name != "renamed" || !reflect.DeepEqual(stored.Backends, wantBackends) {
+		t.Errorf("update not persisted: %+v", stored)
+	}
+	if stored.Algorithm != "least_connections" || stored.ExternalTrafficPolicy != "Cluster" || stored.PublicIP != lb.PublicIP {
+		t.Errorf("fields left out of the update changed: %+v", stored)
+	}
+
+	_, err = c.UpdateLoadBalancer(lb.ID, &LoadBalancerUpdateConfig{
+		EnableProxyProtocol:          "send-proxy",
+		SessionAffinity:              "ClientIP",
+		SessionAffinityConfigTimeout: 60,
+		FirewallID:                   "fw-9",
+	})
+	fakeClientNoErr(t, err)
+	stored, err = c.GetLoadBalancer(lb.ID)
+	fakeClientNoErr(t, err)
+	if stored.EnableProxyProtocol != "send-proxy" || stored.SessionAffinity != "ClientIP" || stored.SessionAffinityConfigTimeout != 60 ||
+		stored.FirewallID != "fw-9" || stored.Name != "renamed" {
+		t.Errorf("second update not applied: %+v", stored)
+	}
+}
+
+func TestFakeClientUpdateKubernetesClusterPool(t *testing.T) {
+	newClient := func(t *testing.T) *FakeClient {
+		c := newFakeClientT(t)
+		c.Clusters = []KubernetesCluster{{ID: "cluster-1", Pools: []KubernetesPool{{ID: "pool-1", Count: 2, Size: "small"}}}}
+		return c
+	}
+
+	t.Run("persists the update", func(t *testing.T) {
+		c := newClient(t)
+		count := 5
+		labels := map[string]string{"tier": "web"}
+		taints := []corev1.Taint{{Key: "dedicated", Value: "web", Effect: corev1.TaintEffectNoSchedule}}
+		updated, err := c.UpdateKubernetesClusterPool("cluster-1", "pool-1", &KubernetesClusterPoolUpdateConfig{Count: &count, Labels: labels, Taints: taints})
+		fakeClientNoErr(t, err)
+		if updated.Count != 5 || !reflect.DeepEqual(updated.Labels, labels) || !reflect.DeepEqual(updated.Taints, taints) {
+			t.Errorf("returned pool = %+v", updated)
+		}
+		stored, err := c.GetKubernetesClusterPool("cluster-1", "pool-1")
+		fakeClientNoErr(t, err)
+		if stored.Count != 5 || stored.Size != "small" || !reflect.DeepEqual(stored.Labels, labels) || !reflect.DeepEqual(stored.Taints, taints) {
+			t.Errorf("update not persisted: %+v", stored)
+		}
+	})
+
+	t.Run("nil count keeps the current count", func(t *testing.T) {
+		c := newClient(t)
+		updated, err := c.UpdateKubernetesClusterPool("cluster-1", "pool-1", &KubernetesClusterPoolUpdateConfig{Size: "large"})
+		fakeClientNoErr(t, err)
+		if updated.Count != 2 || updated.Size != "large" {
+			t.Errorf("returned pool = %+v", updated)
+		}
+	})
+}
+
+func TestFakeClientNewKubernetesClustersInstances(t *testing.T) {
+	c := newFakeClientT(t)
+	cluster, err := c.NewKubernetesClusters(&KubernetesClusterConfig{Name: "prod", NumTargetNodes: 3, TargetNodesSize: "g4s.kube.small"})
+	fakeClientNoErr(t, err)
+
+	if len(cluster.Instances) != 3 {
+		t.Fatalf("cluster has %d instances, want 3", len(cluster.Instances))
+	}
+	seen := map[string]bool{}
+	for _, in := range cluster.Instances {
+		if seen[in.ID] {
+			t.Errorf("duplicate instance %q", in.ID)
+		}
+		seen[in.ID] = true
+	}
+	if !reflect.DeepEqual(cluster.Instances, cluster.Pools[0].Instances) {
+		t.Errorf("cluster and pool instances differ: %+v vs %+v", cluster.Instances, cluster.Pools[0].Instances)
+	}
+
+	cluster.Instances[0].Hostname = "changed"
+	if cluster.Pools[0].Instances[0].Hostname == "changed" {
+		t.Error("cluster instances share their backing array with the pool")
+	}
+
+	pool, err := c.GetKubernetesClusterPool(cluster.ID, cluster.Pools[0].ID)
+	fakeClientNoErr(t, err)
+	if pool.ID == "" || pool.Count != 3 || pool.Size != "g4s.kube.small" {
+		t.Errorf("unexpected pool: %+v", pool)
+	}
+}
+
+func TestFakeClientCreateNetworkAllocationPool(t *testing.T) {
+	c := newFakeClientT(t)
+	result, err := c.CreateNetwork(NetworkConfig{
+		Label: "vlan",
+		VLanConfig: &VLANConnectConfig{
+			AllocationPoolV4Start: "10.0.0.10",
+			AllocationPoolV4End:   "10.0.0.20",
+		},
+	})
+	fakeClientNoErr(t, err)
+	network, err := c.FindNetwork("vlan")
+	fakeClientNoErr(t, err)
+	if network.ID != result.ID || network.AllocationPoolV4Start != "10.0.0.10" || network.AllocationPoolV4End != "10.0.0.20" {
+		t.Errorf("allocation pool = %q-%q", network.AllocationPoolV4Start, network.AllocationPoolV4End)
+	}
+}
+
+func TestFakeClientRenameNetwork(t *testing.T) {
+	c := newFakeClientT(t)
+	created, err := c.NewNetwork("backend")
+	fakeClientNoErr(t, err)
+
+	renamed, err := c.RenameNetwork("frontend", created.ID)
+	fakeClientNoErr(t, err)
+	if renamed.Label != "frontend" {
+		t.Errorf("RenameNetwork Label = %q", renamed.Label)
+	}
+
+	found, err := c.FindNetwork("frontend")
+	fakeClientNoErr(t, err)
+	if found.ID != created.ID || found.Label != "frontend" {
+		t.Errorf("FindNetwork by new label = %+v", found)
+	}
+
+	_, err = c.RenameNetwork("x", "missing")
+	expectFakeErrIs(t, err, DatabaseNetworkNotFoundError)
+}
+
+func TestFakeClientGetDefaultNetworkError(t *testing.T) {
+	c := newFakeClientT(t)
+	_, err := c.GetDefaultNetwork()
+	if err == nil || err.Error() != "no default network found" || errors.Is(err, ZeroMatchesError) {
+		t.Errorf("GetDefaultNetwork error = %v, want the real Client's plain error", err)
+	}
+}
+
+func TestFakeClientUpdatesReturnUpdatedObject(t *testing.T) {
+	c := newFakeClientT(t)
+
+	cluster, err := c.NewKubernetesClusters(&KubernetesClusterConfig{Name: "old", NumTargetNodes: 1})
+	fakeClientNoErr(t, err)
+	updatedCluster, err := c.UpdateKubernetesCluster(cluster.ID, &KubernetesClusterConfig{Name: "new", NumTargetNodes: 2, TargetNodesSize: "large"})
+	fakeClientNoErr(t, err)
+	if updatedCluster.Name != "new" || updatedCluster.NumTargetNode != 2 || updatedCluster.TargetNodeSize != "large" {
+		t.Errorf("UpdateKubernetesCluster returned %+v", updatedCluster)
+	}
+
+	c.SSHKeys = []SSHKey{{ID: "key-1", Name: "old"}}
+	key, err := c.UpdateSSHKey("new", "key-1")
+	fakeClientNoErr(t, err)
+	if key.Name != "new" {
+		t.Errorf("UpdateSSHKey returned %+v", key)
+	}
+
+	hook, err := c.CreateWebhook(&WebhookConfig{URL: "https://old.example.com"})
+	fakeClientNoErr(t, err)
+	updatedHook, err := c.UpdateWebhook(hook.ID, &WebhookConfig{URL: "https://new.example.com", Secret: "s", Events: []string{"a"}})
+	fakeClientNoErr(t, err)
+	if updatedHook.URL != "https://new.example.com" || updatedHook.Secret != "s" || len(updatedHook.Events) != 1 {
+		t.Errorf("UpdateWebhook returned %+v", updatedHook)
+	}
+}
+
+func TestFakeClientNewSSHKeyLifecycle(t *testing.T) {
+	c := newFakeClientT(t)
+	resp, err := c.NewSSHKey("laptop", "ssh-ed25519 AAAA")
+	expectFakeSuccess(t, resp, err)
+	if resp.ID == "" {
+		t.Fatal("NewSSHKey returned no ID")
+	}
+
+	found, err := c.FindSSHKey(resp.ID)
+	fakeClientNoErr(t, err)
+	if found.Name != "laptop" || found.PublicKey != "ssh-ed25519 AAAA" {
+		t.Errorf("stored key = %+v", found)
+	}
+
+	_, err = c.UpdateSSHKey("desktop", resp.ID)
+	fakeClientNoErr(t, err)
+	resp, err = c.DeleteSSHKey(resp.ID)
+	expectFakeSuccess(t, resp, err)
+	if len(c.SSHKeys) != 0 {
+		t.Errorf("key still present after delete: %+v", c.SSHKeys)
+	}
+}
+
+func TestFakeClientFirewallRulesScopedToFirewall(t *testing.T) {
+	c := newFakeClientT(t)
+	rule, err := c.NewFirewallRule(&FirewallRuleConfig{FirewallID: "fw-1", Protocol: "tcp", Direction: "ingress", Action: "allow", Ports: "80,443"})
+	fakeClientNoErr(t, err)
+	if rule.FirewallID != "fw-1" || rule.Direction != "ingress" || rule.Action != "allow" || rule.Ports != "80,443" {
+		t.Errorf("NewFirewallRule = %+v", rule)
+	}
+	_, err = c.NewFirewallRule(&FirewallRuleConfig{FirewallID: "fw-2", Protocol: "udp"})
+	fakeClientNoErr(t, err)
+
+	rules, err := c.ListFirewallRules("fw-1")
+	fakeClientNoErr(t, err)
+	if len(rules) != 1 || rules[0].ID != rule.ID {
+		t.Errorf("ListFirewallRules(fw-1) = %+v", rules)
+	}
+
+	found, err := c.FindFirewallRule("fw-1", rule.ID)
+	fakeClientNoErr(t, err)
+	if found.ID != rule.ID {
+		t.Errorf("FindFirewallRule ID = %q", found.ID)
+	}
+}
+
+func TestFakeClientFindFirewallRule(t *testing.T) {
+	c := newFakeClientT(t)
+	c.FirewallRules = []FirewallRule{
+		{ID: "10", FirewallID: "fw-1"},
+		{ID: "1", FirewallID: "fw-1"},
+		{ID: "11", FirewallID: "fw-1"},
+		{ID: "2", FirewallID: "fw-2"},
+	}
+
+	tests := []struct {
+		name    string
+		search  string
+		wantID  string
+		wantErr constError
+	}{
+		{name: "exact ID beats partial IDs", search: "1", wantID: "1"},
+		{name: "unique partial ID", search: "0", wantID: "10"},
+		{name: "rule of another firewall", search: "2", wantErr: ZeroMatchesError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := c.FindFirewallRule("fw-1", tt.search)
+			if tt.wantErr != "" {
+				expectFakeErrIs(t, err, tt.wantErr)
+				return
+			}
+			fakeClientNoErr(t, err)
+			if got.ID != tt.wantID {
+				t.Errorf("ID = %q, want %q", got.ID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestFakeClientNewFirewallUsesConfig(t *testing.T) {
+	c := newFakeClientT(t)
+	result, err := c.NewFirewall(&FirewallConfig{Name: "web", NetworkID: "net-1"})
+	fakeClientNoErr(t, err)
+	if result.Name != "web" {
+		t.Errorf("NewFirewall Name = %q", result.Name)
+	}
+	found, err := c.FindFirewall("web")
+	fakeClientNoErr(t, err)
+	if found.ID != result.ID || found.NetworkID != "net-1" {
+		t.Errorf("stored firewall = %+v", found)
+	}
+}
+
+func TestFakeClientCreateInstanceSSHKeyID(t *testing.T) {
+	c := newFakeClientT(t)
+	instance, err := c.CreateInstance(&InstanceConfig{Hostname: "web", SSHKeyID: "key-1"})
+	fakeClientNoErr(t, err)
+	if instance.SSHKeyID != "key-1" || instance.SSHKey != "" {
+		t.Errorf("SSHKeyID/SSHKey = %q/%q", instance.SSHKeyID, instance.SSHKey)
+	}
+}
+
+func TestFakeClientIPsStored(t *testing.T) {
+	c := newFakeClientT(t)
+	first, err := c.NewIP(&CreateIPRequest{Name: "first"})
+	fakeClientNoErr(t, err)
+	if first.Name != "first" || first.IP == "" {
+		t.Fatalf("NewIP = %+v", first)
+	}
+	second, err := c.NewIP(&CreateIPRequest{Name: "second"})
+	fakeClientNoErr(t, err)
+
+	got, err := c.GetIP(first.ID)
+	fakeClientNoErr(t, err)
+	if *got != *first {
+		t.Errorf("GetIP = %+v, want %+v", got, first)
+	}
+
+	found, err := c.FindIP("second")
+	fakeClientNoErr(t, err)
+	if found.ID != second.ID {
+		t.Errorf("FindIP ID = %q, want %q", found.ID, second.ID)
+	}
+
+	ips, err := c.ListIPs()
+	fakeClientNoErr(t, err)
+	if len(ips.Items) != 2 || ips.Page != 1 || ips.Pages != 1 || ips.PerPage != 2 {
+		t.Errorf("ListIPs = %+v", ips)
+	}
+}
+
+func TestFakeClientListChargesReturnsStored(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Charges = []Charge{{Code: "instance", Label: "web", NumHours: 3}}
+	charges, err := c.ListCharges(time.Now().Add(-time.Hour), time.Now())
+	fakeClientNoErr(t, err)
+	if !reflect.DeepEqual(charges, c.Charges) {
+		t.Errorf("ListCharges = %+v", charges)
+	}
+}
+
+func TestFakeClientUpdateDNSDomainRenames(t *testing.T) {
+	c := newFakeClientT(t)
+	created, err := c.CreateDNSDomain("example.com")
+	fakeClientNoErr(t, err)
+
+	updated, err := c.UpdateDNSDomain(created, "example.org")
+	fakeClientNoErr(t, err)
+	if updated.ID != created.ID || updated.Name != "example.org" {
+		t.Errorf("UpdateDNSDomain = %+v", updated)
+	}
+	if _, err := c.GetDNSDomain("example.org"); err != nil {
+		t.Errorf("rename not persisted: %v", err)
+	}
+}
+
+func TestFakeClientUpdateDNSRecordKeepsID(t *testing.T) {
+	c := newFakeClientT(t)
+	record, err := c.CreateDNSRecord("dom-1", &DNSRecordConfig{Type: DNSRecordTypeA, Name: "www", Value: "10.0.0.1"})
+	fakeClientNoErr(t, err)
+
+	updated, err := c.UpdateDNSRecord(record, &DNSRecordConfig{Type: DNSRecordTypeA, Name: "web", Value: "10.0.0.2"})
+	fakeClientNoErr(t, err)
+	if updated.ID != record.ID {
+		t.Errorf("UpdateDNSRecord changed the ID from %q to %q", record.ID, updated.ID)
+	}
+	if _, err := c.GetDNSRecord("dom-1", record.ID); err != nil {
+		t.Errorf("record not found by its original ID: %v", err)
+	}
+}
+
+func TestFakeClientListDNSRecordsScopedToDomain(t *testing.T) {
+	c := newFakeClientT(t)
+	record, err := c.CreateDNSRecord("dom-1", &DNSRecordConfig{Name: "www"})
+	fakeClientNoErr(t, err)
+	_, err = c.CreateDNSRecord("dom-2", &DNSRecordConfig{Name: "mail"})
+	fakeClientNoErr(t, err)
+
+	records, err := c.ListDNSRecords("dom-1")
+	fakeClientNoErr(t, err)
+	if len(records) != 1 || records[0].ID != record.ID {
+		t.Errorf("ListDNSRecords(dom-1) = %+v", records)
+	}
+}
+
+func TestFakeClientFindWebhookIgnoresSecret(t *testing.T) {
+	c := newFakeClientT(t)
+	hook, err := c.CreateWebhook(&WebhookConfig{URL: "https://hooks.example.com", Secret: "s3cret"})
+	fakeClientNoErr(t, err)
+
+	_, err = c.FindWebhook("s3cret")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	found, err := c.FindWebhook(hook.ID)
+	fakeClientNoErr(t, err)
+	if found.ID != hook.ID {
+		t.Errorf("FindWebhook by ID = %+v", found)
+	}
+}
+
+func TestFakeClientFindKubernetesClusterPoolMissing(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Clusters = []KubernetesCluster{{ID: "cluster-1", Pools: []KubernetesPool{{ID: "pool-1"}}}}
+	_, err := c.FindKubernetesClusterPool("cluster-1", "missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+}
+
+func TestFakeClientKubernetesPoolNotFoundErrors(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Clusters = []KubernetesCluster{{ID: "cluster-1", Pools: []KubernetesPool{{ID: "pool-1", Instances: []KubernetesInstance{{ID: "i-1"}}}}}}
+	count := 1
+
+	_, err := c.GetKubernetesClusterPool("cluster-1", "missing")
+	expectFakeErrIs(t, err, DatabaseClusterPoolNotFoundError)
+	_, err = c.UpdateKubernetesClusterPool("cluster-1", "missing", &KubernetesClusterPoolUpdateConfig{Count: &count})
+	expectFakeErrIs(t, err, DatabaseClusterPoolNotFoundError)
+	_, err = c.DeleteKubernetesClusterPoolInstance("cluster-1", "missing", "i-1")
+	expectFakeErrIs(t, err, DatabaseClusterPoolNotFoundError)
+	_, err = c.DeleteKubernetesClusterPoolInstance("cluster-1", "pool-1", "missing")
+	expectFakeErrIs(t, err, DatabaseClusterPoolInstanceNotFoundError)
+}
+
+// fakeFindItem is seeded into whichever FakeClient collection a Find* method searches.
+type fakeFindItem struct{ id, name string }
+
+func TestFakeClientFindMatchesLikeRealClient(t *testing.T) {
+	items := []fakeFindItem{{"id-bbb", "web-2"}, {"id-aaa", "web"}, {"id-ccc", "db"}}
+
+	finders := []struct {
+		name string
+		seed func(c *FakeClient)
+		find func(c *FakeClient, search string) (string, error)
+		// singleKey finders match on one field only, which is seeded with the item's name.
+		singleKey bool
+	}{
+		{
+			name: "FindDNSDomain",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.Domains = append(c.Domains, DNSDomain{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindDNSDomain(s)
+				return idOf(r, err, func(r *DNSDomain) string { return r.ID })
+			},
+		},
+		{
+			name: "FindFirewall",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.Firewalls = append(c.Firewalls, Firewall{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindFirewall(s)
+				return idOf(r, err, func(r *Firewall) string { return r.ID })
+			},
+		},
+		{
+			name: "FindInstance",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.Instances = append(c.Instances, Instance{ID: it.id, Hostname: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindInstance(s)
+				return idOf(r, err, func(r *Instance) string { return r.ID })
+			},
+		},
+		{
+			name: "FindInstanceSizes",
+			seed: func(c *FakeClient) {
+				c.InstanceSizes = nil
+				for _, it := range items {
+					c.InstanceSizes = append(c.InstanceSizes, InstanceSize{Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindInstanceSizes(s)
+				return idOf(r, err, func(r *InstanceSize) string { return r.Name })
+			},
+			singleKey: true,
+		},
+		{
+			name: "FindKubernetesCluster",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.Clusters = append(c.Clusters, KubernetesCluster{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindKubernetesCluster(s)
+				return idOf(r, err, func(r *KubernetesCluster) string { return r.ID })
+			},
+		},
+		{
+			name: "FindKubernetesClusterInstance",
+			seed: func(c *FakeClient) {
+				cluster := KubernetesCluster{ID: "cluster-1"}
+				for _, it := range items {
+					cluster.Instances = append(cluster.Instances, KubernetesInstance{ID: it.id, Hostname: it.name})
+					c.Instances = append(c.Instances, Instance{ID: it.id, Hostname: it.name})
+				}
+				c.Clusters = []KubernetesCluster{cluster}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindKubernetesClusterInstance("cluster-1", s)
+				return idOf(r, err, func(r *Instance) string { return r.ID })
+			},
+		},
+		{
+			name: "FindKubernetesClusterPool",
+			seed: func(c *FakeClient) {
+				cluster := KubernetesCluster{ID: "cluster-1"}
+				for _, it := range items {
+					cluster.Pools = append(cluster.Pools, KubernetesPool{ID: it.name})
+				}
+				c.Clusters = []KubernetesCluster{cluster}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindKubernetesClusterPool("cluster-1", s)
+				return idOf(r, err, func(r *KubernetesPool) string { return r.ID })
+			},
+			singleKey: true,
+		},
+		{
+			name: "FindNetwork",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.Networks = append(c.Networks, Network{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindNetwork(s)
+				return idOf(r, err, func(r *Network) string { return r.ID })
+			},
+		},
+		{
+			name: "FindSSHKey",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.SSHKeys = append(c.SSHKeys, SSHKey{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindSSHKey(s)
+				return idOf(r, err, func(r *SSHKey) string { return r.ID })
+			},
+		},
+		{
+			name: "FindDiskImage",
+			seed: func(c *FakeClient) {
+				c.DiskImage = nil
+				for _, it := range items {
+					c.DiskImage = append(c.DiskImage, DiskImage{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindDiskImage(s)
+				return idOf(r, err, func(r *DiskImage) string { return r.ID })
+			},
+		},
+		{
+			name: "FindVolume",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.Volumes = append(c.Volumes, Volume{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindVolume(s)
+				return idOf(r, err, func(r *Volume) string { return r.ID })
+			},
+		},
+		{
+			name: "FindWebhook",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.Webhooks = append(c.Webhooks, Webhook{ID: it.id, URL: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindWebhook(s)
+				return idOf(r, err, func(r *Webhook) string { return r.ID })
+			},
+		},
+		{
+			name: "FindIP",
+			seed: func(c *FakeClient) {
+				for i, it := range items {
+					c.IP = append(c.IP, IP{ID: it.id, Name: it.name, IP: "192.0.2." + string(rune('1'+i))})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindIP(s)
+				return idOf(r, err, func(r *IP) string { return r.ID })
+			},
+		},
+		{
+			name: "FindLoadBalancer",
+			seed: func(c *FakeClient) {
+				for _, it := range items {
+					c.LoadBalancers = append(c.LoadBalancers, LoadBalancer{ID: it.id, Name: it.name})
+				}
+			},
+			find: func(c *FakeClient, s string) (string, error) {
+				r, err := c.FindLoadBalancer(s)
+				return idOf(r, err, func(r *LoadBalancer) string { return r.ID })
+			},
+		},
+	}
+
+	cases := []struct {
+		name      string
+		search    string
+		wantID    string
+		wantName  string
+		wantErr   constError
+		needsIDAs bool
+	}{
+		{name: "exact match beats an earlier partial", search: "web", wantID: "id-aaa", wantName: "web"},
+		{name: "unique partial", search: "db", wantID: "id-ccc", wantName: "db"},
+		{name: "exact ID", search: "id-ccc", wantID: "id-ccc", needsIDAs: true},
+		{name: "multiple partials", search: "we", wantErr: MultipleMatchesError},
+		{name: "no match", search: "cache", wantErr: ZeroMatchesError},
+	}
+
+	for _, f := range finders {
+		for _, tt := range cases {
+			if tt.needsIDAs && f.singleKey {
+				continue
+			}
+			t.Run(f.name+"/"+tt.name, func(t *testing.T) {
+				c := newFakeClientT(t)
+				f.seed(c)
+				got, err := f.find(c, tt.search)
+				if tt.wantErr != "" {
+					expectFakeErrIs(t, err, tt.wantErr)
+					return
+				}
+				fakeClientNoErr(t, err)
+				want := tt.wantID
+				if f.singleKey {
+					want = tt.wantName
+				}
+				if got != want {
+					t.Errorf("got %q, want %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+func idOf[T any](r *T, err error, id func(*T) string) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	return id(r), nil
+}
+
+func TestFakeClientFindKubernetesIgnoresNameCase(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Clusters = []KubernetesCluster{{ID: "cluster-1", Name: "Prod", Instances: []KubernetesInstance{{ID: "i-1"}}}}
+	c.Instances = []Instance{{ID: "i-1", Hostname: "Web-Node"}}
+
+	for _, search := range []string{"prod", "PRO"} {
+		cluster, err := c.FindKubernetesCluster(search)
+		fakeClientNoErr(t, err)
+		if cluster.ID != "cluster-1" {
+			t.Errorf("FindKubernetesCluster(%q) ID = %q", search, cluster.ID)
+		}
+	}
+	for _, search := range []string{"web-node", "NODE"} {
+		instance, err := c.FindKubernetesClusterInstance("cluster-1", search)
+		fakeClientNoErr(t, err)
+		if instance.ID != "i-1" {
+			t.Errorf("FindKubernetesClusterInstance(%q) ID = %q", search, instance.ID)
+		}
+	}
+}
+
+func TestFakeClientMissingItemsReturnNotFound(t *testing.T) {
+	tests := []struct {
+		name    string
+		call    func(c *FakeClient) (*SimpleResponse, error)
+		wantErr constError
+	}{
+		{"DeleteFirewall", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteFirewall("missing") }, DatabaseFirewallNotFoundError},
+		{"DeleteFirewallRule", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteFirewallRule("fw-1", "missing") }, ZeroMatchesError},
+		{"SetInstanceTags", func(c *FakeClient) (*SimpleResponse, error) { return c.SetInstanceTags(&Instance{ID: "missing"}, "a") }, DatabaseInstanceNotFoundError},
+		{"UpdateInstance", func(c *FakeClient) (*SimpleResponse, error) { return c.UpdateInstance(&Instance{ID: "missing"}) }, DatabaseInstanceNotFoundError},
+		{"DeleteInstance", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteInstance("missing") }, DatabaseInstanceNotFoundError},
+		{"UpgradeInstance", func(c *FakeClient) (*SimpleResponse, error) { return c.UpgradeInstance("missing", "g3.large") }, DatabaseInstanceNotFoundError},
+		{"MovePublicIPToInstance unknown instance", func(c *FakeClient) (*SimpleResponse, error) {
+			return c.MovePublicIPToInstance("missing", "1.2.3.4")
+		}, DatabaseInstanceNotFoundError},
+		{"MovePublicIPToInstance unknown address", func(c *FakeClient) (*SimpleResponse, error) {
+			return c.MovePublicIPToInstance("i-1", "9.9.9.9")
+		}, ZeroMatchesError},
+		{"SetInstanceFirewall", func(c *FakeClient) (*SimpleResponse, error) { return c.SetInstanceFirewall("missing", "fw-1") }, DatabaseInstanceNotFoundError},
+		{"DeleteKubernetesCluster", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteKubernetesCluster("missing") }, DatabaseKubernetesClusterNotFoundError},
+		{"DeleteNetwork", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteNetwork("missing") }, DatabaseNetworkNotFoundError},
+		{"DeleteSSHKey", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteSSHKey("missing") }, DatabaseSSHKeyNotFoundError},
+		{"DeleteVolume", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteVolume("missing") }, DatabaseVolumeNotFoundError},
+		{"DeleteVolumeAndAllSnapshot", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteVolumeAndAllSnapshot("missing") }, DatabaseVolumeNotFoundError},
+		{"DeleteVolumeSnapshot", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteVolumeSnapshot("missing") }, ZeroMatchesError},
+		{"DeleteWebhook", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteWebhook("missing") }, DatabaseWebhookNotFoundError},
+		{"DeleteLoadBalancer", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteLoadBalancer("missing") }, DatabaseLoadBalancerNotFoundError},
+		{"DeleteFirewallRule on another firewall", func(c *FakeClient) (*SimpleResponse, error) {
+			c.FirewallRules = []FirewallRule{{ID: "rule-1", FirewallID: "fw-1"}}
+			return c.DeleteFirewallRule("fw-2", "rule-1")
+		}, ZeroMatchesError},
+		{"DeleteRole", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteRole("missing") }, ZeroMatchesError},
+		{"DeleteTeam", func(c *FakeClient) (*SimpleResponse, error) { return c.DeleteTeam("missing") }, DatabaseTeamNotFoundError},
+		{"RemoveTeamMember", func(c *FakeClient) (*SimpleResponse, error) { return c.RemoveTeamMember("team-1", "missing") }, ZeroMatchesError},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newFakeClientT(t)
+			c.Instances = []Instance{{ID: "i-1", PublicIP: "1.2.3.4"}}
+			resp, err := tt.call(c)
+			expectFakeErrIs(t, err, tt.wantErr)
+			if resp != nil {
+				t.Errorf("expected a nil response alongside the error, got %+v", resp)
+			}
+		})
+	}
 }
