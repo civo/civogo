@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestListActions(t *testing.T) {
@@ -148,4 +151,118 @@ func TestListAllActions_PreservesFilters(t *testing.T) {
 	if seenPerPage != fmt.Sprintf("%d", paginationPerPage) {
 		t.Errorf("Expected per_page=%d (iterator override), got %q", paginationPerPage, seenPerPage)
 	}
+}
+
+const actionItemJSON = `{"id":42,"created_at":"2022-10-10T16:30:11Z","updated_at":"2022-10-10T16:31:00Z","account_id":"acc-1","user_id":"user-1","type":"cluster-create","details":"Created a cluster","related_id":"cluster-1","related_type":"cluster","debug":true}`
+
+func TestListActionsRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method: "GET",
+		Path:   "/v2/actions",
+		Query: url.Values{
+			"page":          {"2"},
+			"per_page":      {"5"},
+			"include_debug": {"true"},
+			"resource_id":   {"res-1"},
+			"details":       {"Created"},
+			"related_id":    {"cluster-1"},
+			"resource_type": {"cluster"},
+			"action_type":   {"cluster-create"},
+			"created_at":    {"2022-10-10"},
+			"updated_at":    {"2022-10-11"},
+			"user_id":       {"user-1"},
+		},
+		Response: `{"page":2,"per_page":5,"pages":3,"items":[` + actionItemJSON + `]}`,
+	})
+
+	got, err := client.ListActions(&ActionListRequest{
+		PerPage:      5,
+		Page:         2,
+		IncludeDebug: true,
+		ResourceID:   "res-1",
+		Details:      "Created",
+		RelatedID:    "cluster-1",
+		ResourceType: "cluster",
+		ActionType:   "cluster-create",
+		CreatedAt:    "2022-10-10",
+		UpdatedAt:    "2022-10-11",
+		UserID:       "user-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Page != 2 || got.PerPage != 5 || got.Pages != 3 || len(got.Items) != 1 {
+		t.Fatalf("got page %d, per page %d, pages %d, %d items", got.Page, got.PerPage, got.Pages, len(got.Items))
+	}
+	want := Action{
+		ID:          42,
+		CreatedAt:   time.Date(2022, 10, 10, 16, 30, 11, 0, time.UTC),
+		UpdatedAt:   time.Date(2022, 10, 10, 16, 31, 0, 0, time.UTC),
+		AccountID:   "acc-1",
+		UserID:      "user-1",
+		Type:        "cluster-create",
+		Details:     "Created a cluster",
+		RelatedID:   "cluster-1",
+		RelatedType: "cluster",
+		Debug:       true,
+	}
+	if !reflect.DeepEqual(got.Items[0], want) {
+		t.Errorf("got %+v, want %+v", got.Items[0], want)
+	}
+}
+
+func TestListActionsWithoutFilters(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/actions", Response: `{"page":1,"per_page":20,"pages":1,"items":[]}`})
+	got, err := client.ListActions(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 0 {
+		t.Errorf("got %d items, want 0", len(got.Items))
+	}
+}
+
+func TestListAllActionsWithoutFilters(t *testing.T) {
+	client := newTestClient(t,
+		apiCall{
+			Method:   "GET",
+			Path:     "/v2/actions",
+			Query:    url.Values{"page": {"1"}, "per_page": {"100"}},
+			Response: `{"page":1,"per_page":100,"pages":2,"items":[` + actionItemJSON + `]}`,
+		},
+		apiCall{
+			Method:   "GET",
+			Path:     "/v2/actions",
+			Query:    url.Values{"page": {"2"}, "per_page": {"100"}},
+			Response: `{"page":2,"per_page":100,"pages":2,"items":[{"id":43}]}`,
+		},
+	)
+	got, err := client.ListAllActions(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != 42 || got[0].Type != "cluster-create" || got[1].ID != 43 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestActionErrors(t *testing.T) {
+	checkMethodErrors(t, []methodErrorCase{
+		{
+			name: "ListActions",
+			call: apiCall{Method: "GET", Path: "/v2/actions", Query: url.Values{"user_id": {"user-1"}}},
+			run: func(c *Client) error {
+				_, err := c.ListActions(&ActionListRequest{UserID: "user-1"})
+				return err
+			},
+		},
+		{
+			name: "ListAllActions",
+			call: apiCall{Method: "GET", Path: "/v2/actions", Query: url.Values{"page": {"1"}, "per_page": {"100"}, "user_id": {"user-1"}}},
+			run: func(c *Client) error {
+				_, err := c.ListAllActions(&ActionListRequest{UserID: "user-1"})
+				return err
+			},
+		},
+	})
 }

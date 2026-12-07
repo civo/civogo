@@ -2,7 +2,10 @@ package civogo
 
 import (
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	. "github.com/onsi/gomega"
 )
@@ -289,4 +292,1391 @@ func TestPing(t *testing.T) {
 	if err != nil {
 		t.Errorf("Expected nil, got '%v'", err)
 	}
+}
+
+var _ Clienter = (*FakeClient)(nil)
+
+func newFakeClientT(t *testing.T) *FakeClient {
+	t.Helper()
+	c, err := NewFakeClient()
+	if err != nil {
+		t.Fatalf("NewFakeClient: %v", err)
+	}
+	return c
+}
+
+func expectFakeErrIs(t *testing.T, err error, want constError) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected %s, got nil", want)
+	}
+	if !want.Is(err) {
+		t.Fatalf("expected %s, got %v", want, err)
+	}
+}
+
+func expectFakeSuccess(t *testing.T, resp *SimpleResponse, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp == nil || resp.Result != "success" {
+		t.Fatalf("expected success, got %+v", resp)
+	}
+}
+
+func expectFakeFailed(t *testing.T, resp *SimpleResponse, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp == nil || resp.Result != "failed" {
+		t.Fatalf("expected a failed result, got %+v", resp)
+	}
+}
+
+func fakeClientNoErr(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestFakeClientNewFakeClientDefaults(t *testing.T) {
+	c := newFakeClientT(t)
+
+	q, err := c.GetQuota()
+	fakeClientNoErr(t, err)
+	if q.CPUCoreLimit != 10 || q.InstanceCountLimit != 10 || q.RAMMegabytesLimit != 100 || q.DiskGigabytesLimit != 100 {
+		t.Errorf("unexpected default quota: %+v", q)
+	}
+
+	c.Quota.CPUCoreLimit = 42
+	q, err = c.GetQuota()
+	fakeClientNoErr(t, err)
+	if q.CPUCoreLimit != 42 {
+		t.Errorf("GetQuota should reflect the stored quota, got %d", q.CPUCoreLimit)
+	}
+
+	sizes, err := c.ListInstanceSizes()
+	fakeClientNoErr(t, err)
+	if len(sizes) != 3 {
+		t.Errorf("expected 3 default instance sizes, got %d", len(sizes))
+	}
+
+	images, err := c.ListDiskImages()
+	fakeClientNoErr(t, err)
+	if len(images) != 4 {
+		t.Errorf("expected 4 default disk images, got %d", len(images))
+	}
+}
+
+func TestFakeClientStubs(t *testing.T) {
+	c := newFakeClientT(t)
+
+	m, err := c.ListMemberships()
+	fakeClientNoErr(t, err)
+	if m == nil {
+		t.Error("ListMemberships returned nil")
+	}
+
+	_, err = c.ListCharges(time.Now().Add(-time.Hour), time.Now())
+	fakeClientNoErr(t, err)
+
+	regions, err := c.ListRegions()
+	fakeClientNoErr(t, err)
+	if len(regions) != 1 || !regions[0].Default || regions[0].Code == "" {
+		t.Errorf("expected a single default region, got %+v", regions)
+	}
+
+	region, err := c.CreateRegion(&CreateRegionRequest{Code: "TEST1", CountryISOCode: "GB"})
+	fakeClientNoErr(t, err)
+	if region.Code != "TEST1" || region.Country != "GB" {
+		t.Errorf("unexpected region: %+v", region)
+	}
+
+	fakeClientNoErr(t, c.ConnectRegion(&ConnectRegionRequest{Code: "TEST1"}))
+	fakeClientNoErr(t, c.DisconnectRegion(&DisconnectRegionRequest{Code: "TEST1"}))
+
+	perms, err := c.ListPermissions()
+	fakeClientNoErr(t, err)
+	if len(perms) == 0 {
+		t.Error("expected permissions")
+	}
+
+	versions, err := c.ListAvailableKubernetesVersions()
+	fakeClientNoErr(t, err)
+	if len(versions) == 0 || versions[0].Version == "" {
+		t.Errorf("expected at least one Kubernetes version, got %+v", versions)
+	}
+
+	apps, err := c.ListKubernetesMarketplaceApplications()
+	fakeClientNoErr(t, err)
+	if apps == nil {
+		t.Error("expected a non-nil application list")
+	}
+
+	resp, err := c.RecycleKubernetesCluster("1", "node-1")
+	expectFakeSuccess(t, resp, err)
+}
+
+func TestFakeClientDNSDomains(t *testing.T) {
+	c := newFakeClientT(t)
+
+	created, err := c.CreateDNSDomain("example.com")
+	fakeClientNoErr(t, err)
+	if created.ID == "" || created.Name != "example.com" {
+		t.Fatalf("unexpected domain: %+v", created)
+	}
+
+	got, err := c.GetDNSDomain("example.com")
+	fakeClientNoErr(t, err)
+	if got.ID != created.ID {
+		t.Errorf("GetDNSDomain ID = %q, want %q", got.ID, created.ID)
+	}
+
+	list, err := c.ListDNSDomains()
+	fakeClientNoErr(t, err)
+	if len(list) != 1 || list[0].ID != created.ID {
+		t.Errorf("ListDNSDomains = %+v", list)
+	}
+
+	found, err := c.FindDNSDomain("example")
+	fakeClientNoErr(t, err)
+	if found.ID != created.ID {
+		t.Errorf("FindDNSDomain ID = %q, want %q", found.ID, created.ID)
+	}
+
+	_, err = c.FindDNSDomain("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	_, err = c.GetDNSDomain("missing.com")
+	if !errors.Is(err, ErrDNSDomainNotFound) {
+		t.Errorf("GetDNSDomain missing: got %v, want ErrDNSDomainNotFound", err)
+	}
+
+	updated, err := c.UpdateDNSDomain(got, "example.org")
+	fakeClientNoErr(t, err)
+	if updated.ID != created.ID {
+		t.Errorf("UpdateDNSDomain ID = %q, want %q", updated.ID, created.ID)
+	}
+
+	_, err = c.UpdateDNSDomain(&DNSDomain{ID: "x", Name: "missing.com"}, "other.com")
+	if err == nil {
+		t.Error("UpdateDNSDomain on a missing domain should fail")
+	}
+
+	got.VerificationRecordName = "_civo-verify"
+	got.VerificationRecordValue = "token"
+	c.Domains[0] = *got
+	verified, err := c.VerifyDNSDomain(got)
+	fakeClientNoErr(t, err)
+	if !verified.Verified || verified.VerifiedAt == nil || verified.VerificationRecordName != "" || verified.VerificationRecordValue != "" {
+		t.Errorf("unexpected verified domain: %+v", verified)
+	}
+	stored, err := c.GetDNSDomain(got.Name)
+	fakeClientNoErr(t, err)
+	if !stored.Verified {
+		t.Error("verification was not persisted")
+	}
+
+	_, err = c.VerifyDNSDomain(&DNSDomain{ID: "missing"})
+	if !errors.Is(err, ErrDNSDomainNotFound) {
+		t.Errorf("VerifyDNSDomain missing: got %v, want ErrDNSDomainNotFound", err)
+	}
+
+	resp, err := c.DeleteDNSDomain(stored)
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.GetDNSDomain(stored.Name); !errors.Is(err, ErrDNSDomainNotFound) {
+		t.Errorf("domain still present after delete: %v", err)
+	}
+
+	_, err = c.DeleteDNSDomain(stored)
+	if err == nil {
+		t.Error("DeleteDNSDomain on a missing domain should fail")
+	}
+}
+
+func TestFakeClientDNSRecords(t *testing.T) {
+	c := newFakeClientT(t)
+
+	cfg := &DNSRecordConfig{Type: DNSRecordTypeA, Name: "www", Value: "10.0.0.1"}
+	record, err := c.CreateDNSRecord("dom-1", cfg)
+	fakeClientNoErr(t, err)
+	if record.ID == "" || record.DNSDomainID != "dom-1" || record.Name != "www" || record.Value != "10.0.0.1" || record.Type != DNSRecordTypeA {
+		t.Fatalf("unexpected record: %+v", record)
+	}
+
+	got, err := c.GetDNSRecord("dom-1", record.ID)
+	fakeClientNoErr(t, err)
+	if got.Name != "www" {
+		t.Errorf("GetDNSRecord Name = %q", got.Name)
+	}
+
+	list, err := c.ListDNSRecords("dom-1")
+	fakeClientNoErr(t, err)
+	if len(list) != 1 || list[0].ID != record.ID {
+		t.Errorf("ListDNSRecords = %+v", list)
+	}
+
+	_, err = c.GetDNSRecord("dom-2", record.ID)
+	if !errors.Is(err, ErrDNSRecordNotFound) {
+		t.Errorf("GetDNSRecord with other domain: got %v, want ErrDNSRecordNotFound", err)
+	}
+
+	updated, err := c.UpdateDNSRecord(got, &DNSRecordConfig{Type: DNSRecordTypeCName, Name: "web", Value: "example.com"})
+	fakeClientNoErr(t, err)
+	if updated.DNSDomainID != "dom-1" || updated.Name != "web" || updated.Value != "example.com" || updated.Type != DNSRecordTypeCName {
+		t.Errorf("unexpected updated record: %+v", updated)
+	}
+	stored, err := c.GetDNSRecord("dom-1", updated.ID)
+	fakeClientNoErr(t, err)
+	if stored.Name != "web" {
+		t.Errorf("update not persisted: %+v", stored)
+	}
+
+	_, err = c.UpdateDNSRecord(&DNSRecord{ID: "missing"}, cfg)
+	if !errors.Is(err, ErrDNSRecordNotFound) {
+		t.Errorf("UpdateDNSRecord missing: got %v, want ErrDNSRecordNotFound", err)
+	}
+
+	resp, err := c.DeleteDNSRecord(stored)
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.GetDNSRecord("dom-1", stored.ID); !errors.Is(err, ErrDNSRecordNotFound) {
+		t.Errorf("record still present after delete: %v", err)
+	}
+
+	_, err = c.DeleteDNSRecord(stored)
+	if !errors.Is(err, ErrDNSRecordNotFound) {
+		t.Errorf("DeleteDNSRecord missing: got %v, want ErrDNSRecordNotFound", err)
+	}
+}
+
+func TestFakeClientFirewalls(t *testing.T) {
+	c := newFakeClientT(t)
+
+	result, err := c.NewFirewall(&FirewallConfig{Name: "web"})
+	fakeClientNoErr(t, err)
+	if result.ID == "" || result.Result != "success" {
+		t.Fatalf("unexpected firewall result: %+v", result)
+	}
+
+	resp, err := c.RenameFirewall(result.ID, &FirewallConfig{Name: "frontend"})
+	expectFakeSuccess(t, resp, err)
+
+	found, err := c.FindFirewall("front")
+	fakeClientNoErr(t, err)
+	if found.ID != result.ID || found.Name != "frontend" {
+		t.Errorf("FindFirewall = %+v", found)
+	}
+
+	list, err := c.ListFirewalls()
+	fakeClientNoErr(t, err)
+	if len(list) != 1 {
+		t.Errorf("ListFirewalls returned %d items", len(list))
+	}
+
+	_, err = c.FindFirewall("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	_, err = c.RenameFirewall("missing", &FirewallConfig{Name: "x"})
+	if err == nil {
+		t.Error("RenameFirewall on a missing firewall should fail")
+	}
+
+	resp, err = c.DeleteFirewall("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.Firewalls) != 1 {
+		t.Errorf("deleting a missing firewall changed the list: %+v", c.Firewalls)
+	}
+
+	resp, err = c.DeleteFirewall(result.ID)
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.FindFirewall("frontend"); err == nil {
+		t.Error("firewall still present after delete")
+	}
+}
+
+func TestFakeClientFirewallRules(t *testing.T) {
+	c := newFakeClientT(t)
+
+	cfg := &FirewallRuleConfig{
+		FirewallID: "fw-1",
+		Protocol:   "tcp",
+		StartPort:  "22",
+		EndPort:    "22",
+		Cidr:       []string{"0.0.0.0/0"},
+		Label:      "ssh",
+	}
+	rule, err := c.NewFirewallRule(cfg)
+	fakeClientNoErr(t, err)
+	if rule.ID == "" || rule.Protocol != "tcp" || rule.StartPort != "22" || rule.EndPort != "22" || rule.Label != "ssh" || len(rule.Cidr) != 1 {
+		t.Fatalf("unexpected rule: %+v", rule)
+	}
+
+	rules, err := c.ListFirewallRules("fw-1")
+	fakeClientNoErr(t, err)
+	if len(rules) != 1 || rules[0].ID != rule.ID {
+		t.Errorf("ListFirewallRules = %+v", rules)
+	}
+
+	// The real Client matches on rule ID and the fake on Label; seed a rule where both agree.
+	c.FirewallRules = append(c.FirewallRules, FirewallRule{ID: "allow-http", FirewallID: "fw-2", Label: "allow-http"})
+	found, err := c.FindFirewallRule("fw-2", "allow-http")
+	fakeClientNoErr(t, err)
+	if found.ID != "allow-http" {
+		t.Errorf("FindFirewallRule ID = %q", found.ID)
+	}
+
+	_, err = c.FindFirewallRule("fw-3", "allow-http")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	resp, err := c.DeleteFirewallRule("fw-1", "missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.FirewallRules) != 2 {
+		t.Errorf("deleting a missing rule changed the list: %+v", c.FirewallRules)
+	}
+
+	resp, err = c.DeleteFirewallRule("fw-1", rule.ID)
+	expectFakeSuccess(t, resp, err)
+	if len(c.FirewallRules) != 1 || c.FirewallRules[0].ID != "allow-http" {
+		t.Errorf("rule not removed: %+v", c.FirewallRules)
+	}
+}
+
+func TestFakeClientInstances(t *testing.T) {
+	c := newFakeClientT(t)
+
+	cfg := &InstanceConfig{
+		Hostname:    "web-1.example.com",
+		Size:        "g3.small",
+		Region:      "LON1",
+		TemplateID:  "tmpl",
+		InitialUser: "civo",
+		SSHKeyID:    "key-1",
+		Tags:        []string{"a"},
+	}
+	created, err := c.CreateInstance(cfg)
+	fakeClientNoErr(t, err)
+	if created.ID == "" || created.Hostname != cfg.Hostname || created.Size != cfg.Size || created.Region != cfg.Region ||
+		created.TemplateID != cfg.TemplateID || created.InitialUser != cfg.InitialUser ||
+		len(created.Tags) != 1 || created.PublicIP == "" {
+		t.Fatalf("unexpected instance: %+v", created)
+	}
+
+	got, err := c.GetInstance(created.ID)
+	fakeClientNoErr(t, err)
+	if got.Hostname != cfg.Hostname {
+		t.Errorf("GetInstance Hostname = %q", got.Hostname)
+	}
+
+	_, err = c.GetInstance("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	found, err := c.FindInstance("web-1")
+	fakeClientNoErr(t, err)
+	if found.ID != created.ID {
+		t.Errorf("FindInstance ID = %q", found.ID)
+	}
+
+	_, err = c.FindInstance("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	all, err := c.ListAllInstances()
+	fakeClientNoErr(t, err)
+	if len(all) != 1 {
+		t.Errorf("ListAllInstances returned %d items", len(all))
+	}
+
+	newCfg, err := c.NewInstanceConfig()
+	fakeClientNoErr(t, err)
+	if newCfg == nil {
+		t.Error("NewInstanceConfig returned nil")
+	}
+
+	consoleURL, err := c.GetInstanceConsoleURL(created.ID)
+	fakeClientNoErr(t, err)
+	if !strings.Contains(consoleURL, created.ID) {
+		t.Errorf("console URL %q does not reference the instance", consoleURL)
+	}
+}
+
+func TestFakeClientInstanceMutations(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(c *FakeClient, id string) (*SimpleResponse, error)
+		check  func(t *testing.T, i *Instance)
+	}{
+		{
+			name: "SetInstanceTags",
+			mutate: func(c *FakeClient, id string) (*SimpleResponse, error) {
+				return c.SetInstanceTags(&Instance{ID: id}, "prod web")
+			},
+			check: func(t *testing.T, i *Instance) {
+				if strings.Join(i.Tags, ",") != "prod,web" {
+					t.Errorf("Tags = %v", i.Tags)
+				}
+			},
+		},
+		{
+			name: "UpdateInstance",
+			mutate: func(c *FakeClient, id string) (*SimpleResponse, error) {
+				return c.UpdateInstance(&Instance{ID: id, Hostname: "renamed"})
+			},
+			check: func(t *testing.T, i *Instance) {
+				if i.Hostname != "renamed" {
+					t.Errorf("Hostname = %q", i.Hostname)
+				}
+			},
+		},
+		{
+			name: "UpgradeInstance",
+			mutate: func(c *FakeClient, id string) (*SimpleResponse, error) {
+				return c.UpgradeInstance(id, "g3.medium")
+			},
+			check: func(t *testing.T, i *Instance) {
+				if i.Size != "g3.medium" {
+					t.Errorf("Size = %q", i.Size)
+				}
+			},
+		},
+		{
+			name: "SetInstanceFirewall",
+			mutate: func(c *FakeClient, id string) (*SimpleResponse, error) {
+				return c.SetInstanceFirewall(id, "fw-9")
+			},
+			check: func(t *testing.T, i *Instance) {
+				if i.FirewallID != "fw-9" {
+					t.Errorf("FirewallID = %q", i.FirewallID)
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newFakeClientT(t)
+			c.Instances = []Instance{{ID: "i-1", Hostname: "orig", Size: "g3.small"}}
+			before := c.Instances[0]
+
+			_, _ = tt.mutate(c, "missing")
+			if !reflect.DeepEqual(c.Instances, []Instance{before}) {
+				t.Errorf("mutating a missing instance changed state: %+v", c.Instances)
+			}
+
+			resp, err := tt.mutate(c, "i-1")
+			expectFakeSuccess(t, resp, err)
+			got, err := c.GetInstance("i-1")
+			fakeClientNoErr(t, err)
+			tt.check(t, got)
+		})
+	}
+}
+
+func TestFakeClientInstancePowerActions(t *testing.T) {
+	c := newFakeClientT(t)
+	actions := map[string]func(string) (*SimpleResponse, error){
+		"RebootInstance":     c.RebootInstance,
+		"HardRebootInstance": c.HardRebootInstance,
+		"SoftRebootInstance": c.SoftRebootInstance,
+		"StopInstance":       c.StopInstance,
+		"StartInstance":      c.StartInstance,
+	}
+	for name, action := range actions {
+		t.Run(name, func(t *testing.T) {
+			resp, err := action("i-1")
+			expectFakeSuccess(t, resp, err)
+		})
+	}
+}
+
+func TestFakeClientDeleteInstance(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Instances = []Instance{{ID: "i-1"}, {ID: "i-2"}}
+
+	resp, err := c.DeleteInstance("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.Instances) != 2 {
+		t.Fatalf("deleting a missing instance changed the list: %+v", c.Instances)
+	}
+
+	resp, err = c.DeleteInstance("i-1")
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.GetInstance("i-1"); err == nil {
+		t.Error("instance still present after delete")
+	}
+	if _, err := c.GetInstance("i-2"); err != nil {
+		t.Errorf("unrelated instance removed: %v", err)
+	}
+}
+
+func TestFakeClientMovePublicIPToInstance(t *testing.T) {
+	tests := []struct {
+		name     string
+		id       string
+		ip       string
+		wantFrom string
+		wantTo   string
+	}{
+		{name: "moves the address", id: "i-2", ip: "1.2.3.4", wantFrom: "", wantTo: "1.2.3.4"},
+		{name: "unknown address", id: "i-2", ip: "9.9.9.9", wantFrom: "1.2.3.4", wantTo: ""},
+		{name: "unknown instance", id: "missing", ip: "1.2.3.4", wantFrom: "1.2.3.4", wantTo: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newFakeClientT(t)
+			c.Instances = []Instance{{ID: "i-1", PublicIP: "1.2.3.4"}, {ID: "i-2"}}
+
+			resp, err := c.MovePublicIPToInstance(tt.id, tt.ip)
+			if tt.wantTo != "" {
+				expectFakeSuccess(t, resp, err)
+			}
+			if c.Instances[0].PublicIP != tt.wantFrom || c.Instances[1].PublicIP != tt.wantTo {
+				t.Errorf("PublicIPs = %q, %q; want %q, %q", c.Instances[0].PublicIP, c.Instances[1].PublicIP, tt.wantFrom, tt.wantTo)
+			}
+		})
+	}
+}
+
+func TestFakeClientFindInstanceSizes(t *testing.T) {
+	c := newFakeClientT(t)
+
+	size, err := c.FindInstanceSizes("medium")
+	fakeClientNoErr(t, err)
+	if size.Name != "g3.medium" || size.CPUCores != 4 {
+		t.Errorf("FindInstanceSizes = %+v", size)
+	}
+
+	_, err = c.FindInstanceSizes("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+}
+
+func TestFakeClientKubernetesClusters(t *testing.T) {
+	c := newFakeClientT(t)
+
+	cluster, err := c.NewKubernetesClusters(&KubernetesClusterConfig{Name: "prod-cluster", NumTargetNodes: 2, TargetNodesSize: "g4s.kube.small"})
+	fakeClientNoErr(t, err)
+	if cluster.ID == "" || cluster.Name != "prod-cluster" || cluster.NumTargetNode != 2 || cluster.TargetNodeSize != "g4s.kube.small" ||
+		!cluster.Ready || cluster.Status != "ACTIVE" || cluster.MasterIP == "" {
+		t.Fatalf("unexpected cluster: %+v", cluster)
+	}
+	if len(cluster.Pools) != 1 || len(cluster.Pools[0].Instances) != 2 {
+		t.Fatalf("expected one pool with two instances, got %+v", cluster.Pools)
+	}
+
+	got, err := c.GetKubernetesCluster(cluster.ID)
+	fakeClientNoErr(t, err)
+	if got.Name != "prod-cluster" {
+		t.Errorf("GetKubernetesCluster Name = %q", got.Name)
+	}
+
+	_, err = c.GetKubernetesCluster("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	list, err := c.ListKubernetesClusters()
+	fakeClientNoErr(t, err)
+	if len(list.Items) != 1 || list.Items[0].ID != cluster.ID {
+		t.Errorf("ListKubernetesClusters = %+v", list)
+	}
+
+	for _, search := range []string{"prod", cluster.ID} {
+		found, err := c.FindKubernetesCluster(search)
+		fakeClientNoErr(t, err)
+		if found.ID != cluster.ID {
+			t.Errorf("FindKubernetesCluster(%q) ID = %q", search, found.ID)
+		}
+	}
+
+	_, err = c.FindKubernetesCluster("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	_, err = c.UpdateKubernetesCluster(cluster.ID, &KubernetesClusterConfig{Name: "renamed", NumTargetNodes: 3, TargetNodesSize: "g4s.kube.medium"})
+	fakeClientNoErr(t, err)
+	got, err = c.GetKubernetesCluster(cluster.ID)
+	fakeClientNoErr(t, err)
+	if got.Name != "renamed" || got.NumTargetNode != 3 || got.TargetNodeSize != "g4s.kube.medium" {
+		t.Errorf("update not persisted: %+v", got)
+	}
+
+	_, err = c.UpdateKubernetesCluster("missing", &KubernetesClusterConfig{})
+	if err == nil {
+		t.Error("UpdateKubernetesCluster on a missing cluster should fail")
+	}
+
+	resp, err := c.DeleteKubernetesCluster("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.Clusters) != 1 {
+		t.Fatalf("deleting a missing cluster changed the list: %+v", c.Clusters)
+	}
+
+	resp, err = c.DeleteKubernetesCluster(cluster.ID)
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.GetKubernetesCluster(cluster.ID); err == nil {
+		t.Error("cluster still present after delete")
+	}
+}
+
+func TestFakeClientFindKubernetesClusterInstance(t *testing.T) {
+	newClient := func(t *testing.T) *FakeClient {
+		c := newFakeClientT(t)
+		c.Clusters = []KubernetesCluster{{
+			ID: "cluster-1",
+			Instances: []KubernetesInstance{
+				{ID: "aaa111", Hostname: "web-1"},
+				{ID: "bbb222", Hostname: "web-2"},
+				{ID: "ccc333", Hostname: "db-1"},
+			},
+		}}
+		c.Instances = []Instance{
+			{ID: "aaa111", Hostname: "web-1"},
+			{ID: "bbb222", Hostname: "web-2"},
+			{ID: "ccc333", Hostname: "db-1"},
+			{ID: "zzz999", Hostname: "web-other"},
+		}
+		return c
+	}
+
+	tests := []struct {
+		name       string
+		cluster    string
+		search     string
+		wantID     string
+		wantErr    constError
+		wantAnyErr bool
+	}{
+		{name: "exact hostname", cluster: "cluster-1", search: "web-1", wantID: "aaa111"},
+		{name: "exact ID", cluster: "cluster-1", search: "bbb222", wantID: "bbb222"},
+		{name: "unique partial", cluster: "cluster-1", search: "db", wantID: "ccc333"},
+		{name: "multiple partial", cluster: "cluster-1", search: "web", wantErr: MultipleMatchesError},
+		{name: "no match", cluster: "cluster-1", search: "cache", wantErr: ZeroMatchesError},
+		{name: "unknown cluster", cluster: "missing", search: "web-1", wantAnyErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newClient(t)
+			got, err := c.FindKubernetesClusterInstance(tt.cluster, tt.search)
+			if tt.wantAnyErr {
+				if err == nil {
+					t.Fatal("expected an error")
+				}
+				return
+			}
+			if tt.wantErr != "" {
+				expectFakeErrIs(t, err, tt.wantErr)
+				return
+			}
+			fakeClientNoErr(t, err)
+			if got.ID != tt.wantID {
+				t.Errorf("ID = %q, want %q", got.ID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestFakeClientKubernetesPoolErrors(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Clusters = []KubernetesCluster{{
+		ID: "cluster-1",
+		Pools: []KubernetesPool{{
+			ID:            "pool-1",
+			InstanceNames: []string{"foo", "bar"},
+			Instances:     []KubernetesInstance{{ID: "i-foo", Hostname: "foo"}, {ID: "i-bar", Hostname: "bar"}},
+		}},
+	}}
+	count := 3
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"ListKubernetesClusterPools unknown cluster", func() error { _, err := c.ListKubernetesClusterPools("missing"); return err }},
+		{"GetKubernetesClusterPool unknown cluster", func() error { _, err := c.GetKubernetesClusterPool("missing", "pool-1"); return err }},
+		{"GetKubernetesClusterPool unknown pool", func() error { _, err := c.GetKubernetesClusterPool("cluster-1", "missing"); return err }},
+		{"FindKubernetesClusterPool unknown cluster", func() error { _, err := c.FindKubernetesClusterPool("missing", "pool"); return err }},
+		{"FindKubernetesClusterPool unknown pool", func() error { _, err := c.FindKubernetesClusterPool("cluster-1", "missing"); return err }},
+		{"DeleteKubernetesClusterPoolInstance unknown cluster", func() error {
+			_, err := c.DeleteKubernetesClusterPoolInstance("missing", "pool-1", "i-foo")
+			return err
+		}},
+		{"DeleteKubernetesClusterPoolInstance unknown pool", func() error {
+			_, err := c.DeleteKubernetesClusterPoolInstance("cluster-1", "missing", "i-foo")
+			return err
+		}},
+		{"DeleteKubernetesClusterPoolInstance unknown instance", func() error {
+			_, err := c.DeleteKubernetesClusterPoolInstance("cluster-1", "pool-1", "missing")
+			return err
+		}},
+		{"UpdateKubernetesClusterPool unknown cluster", func() error {
+			_, err := c.UpdateKubernetesClusterPool("missing", "pool-1", &KubernetesClusterPoolUpdateConfig{Count: &count})
+			return err
+		}},
+		{"UpdateKubernetesClusterPool unknown pool", func() error {
+			_, err := c.UpdateKubernetesClusterPool("cluster-1", "missing", &KubernetesClusterPoolUpdateConfig{Count: &count})
+			return err
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.call(); err == nil {
+				t.Error("expected an error")
+			}
+		})
+	}
+
+	found, err := c.FindKubernetesClusterPool("cluster-1", "pool")
+	fakeClientNoErr(t, err)
+	if found.ID != "pool-1" {
+		t.Errorf("FindKubernetesClusterPool partial ID = %q", found.ID)
+	}
+
+	resp, err := c.DeleteKubernetesClusterPoolInstance("cluster-1", "pool-1", "i-foo")
+	expectFakeSuccess(t, resp, err)
+	pool, err := c.GetKubernetesClusterPool("cluster-1", "pool-1")
+	fakeClientNoErr(t, err)
+	if len(pool.Instances) != 1 || pool.Instances[0].ID != "i-bar" || !reflect.DeepEqual(pool.InstanceNames, []string{"bar"}) {
+		t.Errorf("instance not removed from pool: %+v", pool)
+	}
+}
+
+func TestFakeClientNetworks(t *testing.T) {
+	c := newFakeClientT(t)
+
+	_, err := c.GetDefaultNetwork()
+	if err == nil {
+		t.Error("GetDefaultNetwork with no default network should fail")
+	}
+
+	result, err := c.NewNetwork("backend")
+	fakeClientNoErr(t, err)
+	if result.ID == "" || result.Label != "backend" || result.Result != "success" {
+		t.Fatalf("unexpected network result: %+v", result)
+	}
+
+	found, err := c.FindNetwork("back")
+	fakeClientNoErr(t, err)
+	if found.ID != result.ID {
+		t.Errorf("FindNetwork ID = %q", found.ID)
+	}
+
+	_, err = c.FindNetwork("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	enabled := true
+	created, err := c.CreateNetwork(NetworkConfig{
+		Label:       "default-net",
+		Default:     "true",
+		CIDRv4:      "10.0.0.0/24",
+		IPv4Enabled: &enabled,
+		VLanConfig: &VLANConnectConfig{
+			VlanID:            100,
+			PhysicalInterface: "eth1",
+			GatewayIPv4:       "10.0.0.1",
+		},
+	})
+	fakeClientNoErr(t, err)
+	if created.ID == "" || created.Label != "default-net" || created.Result != "success" {
+		t.Fatalf("unexpected network result: %+v", created)
+	}
+
+	def, err := c.GetDefaultNetwork()
+	fakeClientNoErr(t, err)
+	if def.ID != created.ID || def.Name != "default-net" || def.Label != "default-net" || def.CIDR != "10.0.0.0/24" || !def.IPv4Enabled ||
+		def.VlanID != 100 || def.PhysicalInterface != "eth1" || def.GatewayIPv4 != "10.0.0.1" {
+		t.Errorf("unexpected default network: %+v", def)
+	}
+
+	plain, err := c.CreateNetwork(NetworkConfig{Label: "plain"})
+	fakeClientNoErr(t, err)
+	stored, err := c.FindNetwork("plain")
+	fakeClientNoErr(t, err)
+	if stored.ID != plain.ID || stored.Default || stored.IPv4Enabled || stored.VlanID != 0 {
+		t.Errorf("unexpected plain network: %+v", stored)
+	}
+
+	list, err := c.ListNetworks()
+	fakeClientNoErr(t, err)
+	if len(list) != 3 {
+		t.Errorf("ListNetworks returned %d items", len(list))
+	}
+
+	renamed, err := c.RenameNetwork("frontend", result.ID)
+	fakeClientNoErr(t, err)
+	if renamed.ID != result.ID || renamed.Result != "success" {
+		t.Errorf("unexpected rename result: %+v", renamed)
+	}
+
+	_, err = c.RenameNetwork("x", "missing")
+	if err == nil {
+		t.Error("RenameNetwork on a missing network should fail")
+	}
+
+	resp, err := c.DeleteNetwork("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.Networks) != 3 {
+		t.Fatalf("deleting a missing network changed the list: %+v", c.Networks)
+	}
+
+	resp, err = c.DeleteNetwork(plain.ID)
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.FindNetwork("plain"); err == nil {
+		t.Error("network still present after delete")
+	}
+}
+
+func TestFakeClientSSHKeys(t *testing.T) {
+	c := newFakeClientT(t)
+
+	resp, err := c.NewSSHKey("laptop", "ssh-ed25519 AAAA")
+	expectFakeSuccess(t, resp, err)
+
+	found, err := c.FindSSHKey("lap")
+	fakeClientNoErr(t, err)
+	if found.Name != "laptop" {
+		t.Errorf("FindSSHKey Name = %q", found.Name)
+	}
+
+	_, err = c.FindSSHKey("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	c.SSHKeys = []SSHKey{{ID: "key-1", Name: "laptop"}, {ID: "key-2", Name: "desktop"}}
+
+	_, err = c.UpdateSSHKey("workstation", "key-2")
+	fakeClientNoErr(t, err)
+	if _, err := c.FindSSHKey("workstation"); err != nil {
+		t.Errorf("rename not persisted: %v", err)
+	}
+
+	_, err = c.UpdateSSHKey("x", "missing")
+	if err == nil {
+		t.Error("expected an error for a missing item")
+	}
+
+	resp, err = c.DeleteSSHKey("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.SSHKeys) != 2 {
+		t.Fatalf("deleting a missing key changed the list: %+v", c.SSHKeys)
+	}
+
+	resp, err = c.DeleteSSHKey("key-1")
+	expectFakeSuccess(t, resp, err)
+	keys, err := c.ListSSHKeys()
+	fakeClientNoErr(t, err)
+	if len(keys) != 1 || keys[0].ID != "key-2" {
+		t.Errorf("ListSSHKeys after delete = %+v", keys)
+	}
+}
+
+func TestFakeClientDiskImages(t *testing.T) {
+	c := newFakeClientT(t)
+	const ubuntuID = "b82168fe-66f6-4b38-a3b8-528354282548"
+
+	img, err := c.GetDiskImage(ubuntuID)
+	fakeClientNoErr(t, err)
+	if img.Name != "ubuntu-20-4" {
+		t.Errorf("GetDiskImage Name = %q", img.Name)
+	}
+
+	_, err = c.GetDiskImage("missing")
+	if err == nil {
+		t.Error("GetDiskImage on a missing image should fail")
+	}
+
+	for _, search := range []string{"ubuntu", ubuntuID} {
+		found, err := c.FindDiskImage(search)
+		fakeClientNoErr(t, err)
+		if found.ID != ubuntuID {
+			t.Errorf("FindDiskImage(%q) ID = %q", search, found.ID)
+		}
+	}
+
+	_, err = c.FindDiskImage("windows")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+}
+
+func TestFakeClientVolumes(t *testing.T) {
+	c := newFakeClientT(t)
+
+	result, err := c.NewVolume(&VolumeConfig{Name: "data", SizeGigabytes: 20})
+	fakeClientNoErr(t, err)
+	if result.ID == "" || result.Name != "data" || result.Result != "success" {
+		t.Fatalf("unexpected volume result: %+v", result)
+	}
+
+	vol, err := c.GetVolume(result.ID)
+	fakeClientNoErr(t, err)
+	if vol.Name != "data" || vol.SizeGigabytes != 20 || vol.Status != "available" {
+		t.Errorf("unexpected volume: %+v", vol)
+	}
+
+	_, err = c.GetVolume("missing")
+	if err == nil {
+		t.Error("GetVolume on a missing volume should fail")
+	}
+
+	for _, search := range []string{"dat", result.ID} {
+		found, err := c.FindVolume(search)
+		fakeClientNoErr(t, err)
+		if found.ID != result.ID {
+			t.Errorf("FindVolume(%q) ID = %q", search, found.ID)
+		}
+	}
+
+	_, err = c.FindVolume("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	resp, err := c.ResizeVolume(result.ID, 50)
+	expectFakeSuccess(t, resp, err)
+	vol, err = c.GetVolume(result.ID)
+	fakeClientNoErr(t, err)
+	if vol.SizeGigabytes != 50 {
+		t.Errorf("resize not persisted: %d", vol.SizeGigabytes)
+	}
+
+	resp, err = c.AttachVolume(result.ID, VolumeAttachConfig{InstanceID: "i-1"})
+	expectFakeSuccess(t, resp, err)
+	vol, err = c.GetVolume(result.ID)
+	fakeClientNoErr(t, err)
+	if vol.InstanceID != "i-1" || vol.Status != "attached" {
+		t.Errorf("attach not persisted: %+v", vol)
+	}
+
+	resp, err = c.DetachVolume(result.ID)
+	expectFakeSuccess(t, resp, err)
+	vol, err = c.GetVolume(result.ID)
+	fakeClientNoErr(t, err)
+	if vol.InstanceID != "" || vol.Status != "available" {
+		t.Errorf("detach not persisted: %+v", vol)
+	}
+
+	missing := []struct {
+		name string
+		call func() error
+	}{
+		{"ResizeVolume", func() error { _, err := c.ResizeVolume("missing", 1); return err }},
+		{"AttachVolume", func() error { _, err := c.AttachVolume("missing", VolumeAttachConfig{}); return err }},
+		{"DetachVolume", func() error { _, err := c.DetachVolume("missing"); return err }},
+	}
+	for _, tt := range missing {
+		t.Run(tt.name+" unknown volume", func(t *testing.T) {
+			if err := tt.call(); err == nil {
+				t.Error("expected an error")
+			}
+		})
+	}
+
+	list, err := c.ListVolumes()
+	fakeClientNoErr(t, err)
+	if len(list) != 1 {
+		t.Errorf("ListVolumes returned %d items", len(list))
+	}
+
+	resp, err = c.DeleteVolume("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.Volumes) != 1 {
+		t.Fatalf("deleting a missing volume changed the list: %+v", c.Volumes)
+	}
+
+	resp, err = c.DeleteVolume(result.ID)
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.GetVolume(result.ID); err == nil {
+		t.Error("volume still present after delete")
+	}
+}
+
+func TestFakeClientVolumeSnapshots(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Volumes = []Volume{{ID: "vol-1"}, {ID: "vol-2"}}
+
+	snap, err := c.CreateVolumeSnapshot("vol-1", &VolumeSnapshotConfig{Name: "nightly"})
+	fakeClientNoErr(t, err)
+	if snap.SnapshotID == "" || snap.Name != "nightly" || snap.VolumeID != "vol-1" || snap.State != "Ready" {
+		t.Fatalf("unexpected snapshot: %+v", snap)
+	}
+	other, err := c.CreateVolumeSnapshot("vol-2", &VolumeSnapshotConfig{Name: "other"})
+	fakeClientNoErr(t, err)
+
+	got, err := c.GetVolumeSnapshot(snap.SnapshotID)
+	fakeClientNoErr(t, err)
+	if got.Name != "nightly" {
+		t.Errorf("GetVolumeSnapshot Name = %q", got.Name)
+	}
+
+	_, err = c.GetVolumeSnapshot("missing")
+	if err == nil {
+		t.Error("expected an error for a missing item")
+	}
+
+	got, err = c.GetVolumeSnapshotByVolumeID("vol-1", snap.SnapshotID)
+	fakeClientNoErr(t, err)
+	if got.SnapshotID != snap.SnapshotID {
+		t.Errorf("GetVolumeSnapshotByVolumeID ID = %q", got.SnapshotID)
+	}
+
+	_, err = c.GetVolumeSnapshotByVolumeID("vol-2", snap.SnapshotID)
+	if err == nil {
+		t.Error("expected an error for a missing item")
+	}
+
+	byVol, err := c.ListVolumeSnapshotsByVolumeID("vol-1")
+	fakeClientNoErr(t, err)
+	if len(byVol) != 1 || byVol[0].SnapshotID != snap.SnapshotID {
+		t.Errorf("ListVolumeSnapshotsByVolumeID = %+v", byVol)
+	}
+
+	all, err := c.ListVolumeSnapshots()
+	fakeClientNoErr(t, err)
+	if len(all) != 2 {
+		t.Errorf("ListVolumeSnapshots returned %d items", len(all))
+	}
+
+	resp, err := c.DeleteVolumeSnapshot("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.VolumeSnapshots) != 2 {
+		t.Fatalf("deleting a missing snapshot changed the list: %+v", c.VolumeSnapshots)
+	}
+
+	resp, err = c.DeleteVolumeSnapshot(other.SnapshotID)
+	expectFakeSuccess(t, resp, err)
+	if _, err := c.GetVolumeSnapshot(other.SnapshotID); err == nil {
+		t.Error("snapshot still present after delete")
+	}
+}
+
+func TestFakeClientDeleteVolumeAndAllSnapshot(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Volumes = []Volume{{ID: "vol-1"}, {ID: "vol-2"}}
+	c.VolumeSnapshots = []VolumeSnapshot{
+		{SnapshotID: "s1", VolumeID: "vol-1"},
+		{SnapshotID: "s2", VolumeID: "vol-1"},
+		{SnapshotID: "s3", VolumeID: "vol-2"},
+		{SnapshotID: "s4", VolumeID: "vol-1"},
+	}
+
+	resp, err := c.DeleteVolumeAndAllSnapshot("vol-1")
+	expectFakeSuccess(t, resp, err)
+
+	if len(c.Volumes) != 1 || c.Volumes[0].ID != "vol-2" {
+		t.Errorf("Volumes = %+v", c.Volumes)
+	}
+	if len(c.VolumeSnapshots) != 1 || c.VolumeSnapshots[0].SnapshotID != "s3" {
+		t.Errorf("VolumeSnapshots = %+v", c.VolumeSnapshots)
+	}
+}
+
+func TestFakeClientWebhooks(t *testing.T) {
+	c := newFakeClientT(t)
+
+	hook, err := c.CreateWebhook(&WebhookConfig{Events: []string{"instance.created"}, URL: "https://hooks.example.com/a", Secret: "s3cret"})
+	fakeClientNoErr(t, err)
+	if hook.ID == "" || hook.URL != "https://hooks.example.com/a" || hook.Secret != "s3cret" || len(hook.Events) != 1 {
+		t.Fatalf("unexpected webhook: %+v", hook)
+	}
+
+	found, err := c.FindWebhook("hooks.example.com")
+	fakeClientNoErr(t, err)
+	if found.ID != hook.ID {
+		t.Errorf("FindWebhook ID = %q", found.ID)
+	}
+
+	_, err = c.FindWebhook("missing")
+	expectFakeErrIs(t, err, ZeroMatchesError)
+
+	_, err = c.UpdateWebhook(hook.ID, &WebhookConfig{Events: []string{"a", "b"}, URL: "https://other.example.com", Secret: "new"})
+	fakeClientNoErr(t, err)
+	list, err := c.ListWebhooks()
+	fakeClientNoErr(t, err)
+	if len(list) != 1 || list[0].URL != "https://other.example.com" || list[0].Secret != "new" || len(list[0].Events) != 2 {
+		t.Errorf("update not persisted: %+v", list)
+	}
+
+	_, err = c.UpdateWebhook("missing", &WebhookConfig{})
+	if err == nil {
+		t.Error("expected an error for a missing item")
+	}
+
+	resp, err := c.DeleteWebhook("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.Webhooks) != 1 {
+		t.Fatalf("deleting a missing webhook changed the list: %+v", c.Webhooks)
+	}
+
+	resp, err = c.DeleteWebhook(hook.ID)
+	expectFakeSuccess(t, resp, err)
+	if len(c.Webhooks) != 0 {
+		t.Errorf("webhook still present after delete: %+v", c.Webhooks)
+	}
+}
+
+func TestFakeClientOrganisation(t *testing.T) {
+	c := newFakeClientT(t)
+
+	org, err := c.CreateOrganisation("Acme")
+	fakeClientNoErr(t, err)
+	if org.ID == "" || org.Name != "Acme" {
+		t.Fatalf("unexpected organisation: %+v", org)
+	}
+
+	_, err = c.RenameOrganisation("Acme Ltd")
+	fakeClientNoErr(t, err)
+	got, err := c.GetOrganisation()
+	fakeClientNoErr(t, err)
+	if got.ID != org.ID || got.Name != "Acme Ltd" {
+		t.Errorf("GetOrganisation = %+v", got)
+	}
+
+	accounts, err := c.AddAccountToOrganisation("acc-1")
+	fakeClientNoErr(t, err)
+	if len(accounts) != 1 || accounts[0].ID != "acc-1" {
+		t.Errorf("AddAccountToOrganisation = %+v", accounts)
+	}
+	accounts, err = c.ListAccountsInOrganisation()
+	fakeClientNoErr(t, err)
+	if len(accounts) != 1 {
+		t.Errorf("ListAccountsInOrganisation returned %d items", len(accounts))
+	}
+}
+
+func TestFakeClientRoles(t *testing.T) {
+	c := newFakeClientT(t)
+
+	role, err := c.CreateRole("ops", "instance.create")
+	fakeClientNoErr(t, err)
+	if role.ID == "" || role.Name != "ops" || role.Permissions != "instance.create" {
+		t.Fatalf("unexpected role: %+v", role)
+	}
+
+	roles, err := c.ListRoles()
+	fakeClientNoErr(t, err)
+	if len(roles) != 1 || roles[0].ID != role.ID {
+		t.Errorf("ListRoles = %+v", roles)
+	}
+
+	resp, err := c.DeleteRole(role.ID)
+	expectFakeSuccess(t, resp, err)
+	if roles, _ := c.ListRoles(); len(roles) != 0 {
+		t.Errorf("role still present after delete: %+v", roles)
+	}
+
+	_, err = c.DeleteRole(role.ID)
+	if err == nil {
+		t.Error("DeleteRole on a missing role should fail")
+	}
+}
+
+func TestFakeClientTeams(t *testing.T) {
+	c := newFakeClientT(t)
+
+	team, err := c.CreateTeam("platform")
+	fakeClientNoErr(t, err)
+	if team.ID == "" || team.Name != "platform" {
+		t.Fatalf("unexpected team: %+v", team)
+	}
+
+	teams, err := c.ListTeams()
+	fakeClientNoErr(t, err)
+	if len(teams) != 1 || teams[0].ID != team.ID {
+		t.Errorf("ListTeams = %+v", teams)
+	}
+
+	renamed, err := c.RenameTeam(team.ID, "infra")
+	fakeClientNoErr(t, err)
+	if renamed.ID != team.ID || renamed.Name != "infra" {
+		t.Errorf("RenameTeam = %+v", renamed)
+	}
+
+	_, err = c.RenameTeam("missing", "x")
+	if err == nil {
+		t.Error("RenameTeam on a missing team should fail")
+	}
+
+	resp, err := c.DeleteTeam(team.ID)
+	expectFakeSuccess(t, resp, err)
+	if teams, _ := c.ListTeams(); len(teams) != 0 {
+		t.Errorf("team still present after delete: %+v", teams)
+	}
+
+	_, err = c.DeleteTeam(team.ID)
+	if err == nil {
+		t.Error("DeleteTeam on a missing team should fail")
+	}
+}
+
+func TestFakeClientTeamMembers(t *testing.T) {
+	c := newFakeClientT(t)
+	c.OrganisationTeamMembers = map[string][]TeamMember{}
+
+	members, err := c.AddTeamMember("team-1", "user-1", "instance.create", "role-1")
+	fakeClientNoErr(t, err)
+	if len(members) != 1 {
+		t.Fatalf("AddTeamMember returned %d members", len(members))
+	}
+	member := members[0]
+	if member.ID == "" || member.TeamID != "team-1" || member.UserID != "user-1" || member.Permissions != "instance.create" || member.Roles != "role-1" {
+		t.Errorf("unexpected member: %+v", member)
+	}
+
+	listed, err := c.ListTeamMembers("team-1")
+	fakeClientNoErr(t, err)
+	if len(listed) != 1 || listed[0].ID != member.ID {
+		t.Errorf("ListTeamMembers = %+v", listed)
+	}
+	if other, _ := c.ListTeamMembers("team-2"); len(other) != 0 {
+		t.Errorf("members leaked into another team: %+v", other)
+	}
+
+	updated, err := c.UpdateTeamMember("team-1", member.ID, "*", "role-2")
+	fakeClientNoErr(t, err)
+	if updated.ID != member.ID || updated.Permissions != "*" || updated.Roles != "role-2" {
+		t.Errorf("UpdateTeamMember = %+v", updated)
+	}
+
+	_, err = c.UpdateTeamMember("team-1", "missing", "", "")
+	if err == nil {
+		t.Error("UpdateTeamMember on a missing member should fail")
+	}
+
+	resp, err := c.RemoveTeamMember("team-1", member.ID)
+	expectFakeSuccess(t, resp, err)
+	if listed, _ := c.ListTeamMembers("team-1"); len(listed) != 0 {
+		t.Errorf("member still present after removal: %+v", listed)
+	}
+
+	_, err = c.RemoveTeamMember("team-1", member.ID)
+	if err == nil {
+		t.Error("RemoveTeamMember on a missing member should fail")
+	}
+}
+
+func TestFakeClientCreateLoadBalancerDefaults(t *testing.T) {
+	tests := []struct {
+		name       string
+		cfg        LoadBalancerConfig
+		wantAlgo   string
+		wantPolicy string
+		wantFW     string
+	}{
+		{
+			name:       "defaults applied",
+			cfg:        LoadBalancerConfig{Name: "lb"},
+			wantAlgo:   "round_robin",
+			wantPolicy: "Cluster",
+		},
+		{
+			name:       "explicit values kept",
+			cfg:        LoadBalancerConfig{Name: "lb", Algorithm: "least_connections", ExternalTrafficPolicy: "Local", FirewallID: "fw-1"},
+			wantAlgo:   "least_connections",
+			wantPolicy: "Local",
+			wantFW:     "fw-1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newFakeClientT(t)
+			lb, err := c.CreateLoadBalancer(&tt.cfg)
+			fakeClientNoErr(t, err)
+			if lb.Algorithm != tt.wantAlgo || lb.ExternalTrafficPolicy != tt.wantPolicy {
+				t.Errorf("Algorithm/ExternalTrafficPolicy = %q/%q", lb.Algorithm, lb.ExternalTrafficPolicy)
+			}
+			if tt.wantFW != "" && lb.FirewallID != tt.wantFW {
+				t.Errorf("FirewallID = %q, want %q", lb.FirewallID, tt.wantFW)
+			}
+			if lb.FirewallID == "" || lb.PublicIP == "" || lb.State != "available" {
+				t.Errorf("unexpected load balancer: %+v", lb)
+			}
+		})
+	}
+}
+
+func TestFakeClientFindLoadBalancer(t *testing.T) {
+	c := newFakeClientT(t)
+	c.LoadBalancers = []LoadBalancer{
+		{ID: "lb-aaa", Name: "web-1"},
+		{ID: "lb-bbb", Name: "web-2"},
+		{ID: "lb-ccc", Name: "db"},
+	}
+
+	tests := []struct {
+		name    string
+		search  string
+		wantID  string
+		wantErr constError
+	}{
+		{name: "exact name", search: "web-1", wantID: "lb-aaa"},
+		{name: "exact ID", search: "lb-bbb", wantID: "lb-bbb"},
+		{name: "unique partial", search: "ccc", wantID: "lb-ccc"},
+		{name: "multiple partial", search: "web", wantErr: MultipleMatchesError},
+		{name: "no match", search: "cache", wantErr: ZeroMatchesError},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := c.FindLoadBalancer(tt.search)
+			if tt.wantErr != "" {
+				expectFakeErrIs(t, err, tt.wantErr)
+				return
+			}
+			fakeClientNoErr(t, err)
+			if got.ID != tt.wantID {
+				t.Errorf("ID = %q, want %q", got.ID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestFakeClientUpdateAndDeleteLoadBalancer(t *testing.T) {
+	c := newFakeClientT(t)
+	lb, err := c.CreateLoadBalancer(&LoadBalancerConfig{Name: "lb"})
+	fakeClientNoErr(t, err)
+
+	updated, err := c.UpdateLoadBalancer(lb.ID, &LoadBalancerUpdateConfig{
+		Name:      "renamed",
+		Algorithm: "least_connections",
+		Backends:  []LoadBalancerBackendConfig{{IP: "10.0.0.1", SourcePort: 80, TargetPort: 8080}},
+	})
+	fakeClientNoErr(t, err)
+	if updated.ID != lb.ID || updated.Name != "renamed" || updated.Algorithm != "least_connections" || updated.ExternalTrafficPolicy != "Cluster" {
+		t.Errorf("unexpected update result: %+v", updated)
+	}
+
+	updated, err = c.UpdateLoadBalancer(lb.ID, &LoadBalancerUpdateConfig{Name: "renamed", ExternalTrafficPolicy: "Local"})
+	fakeClientNoErr(t, err)
+	if updated.ExternalTrafficPolicy != "Local" {
+		t.Errorf("ExternalTrafficPolicy = %q", updated.ExternalTrafficPolicy)
+	}
+
+	_, err = c.UpdateLoadBalancer("missing", &LoadBalancerUpdateConfig{})
+	if err == nil {
+		t.Error("expected an error for a missing item")
+	}
+
+	_, err = c.GetLoadBalancer("missing")
+	if err == nil {
+		t.Error("expected an error for a missing item")
+	}
+
+	resp, err := c.DeleteLoadBalancer("missing")
+	expectFakeFailed(t, resp, err)
+	if len(c.LoadBalancers) != 1 {
+		t.Fatalf("deleting a missing load balancer changed the list: %+v", c.LoadBalancers)
+	}
+}
+
+func TestFakeClientIPActions(t *testing.T) {
+	c := newFakeClientT(t)
+
+	ip, err := c.UpdateIP("ip-1", &UpdateIPRequest{Name: "renamed"})
+	fakeClientNoErr(t, err)
+	if ip.Name != "renamed" {
+		t.Errorf("UpdateIP Name = %q", ip.Name)
+	}
+
+	resp, err := c.AssignIP("ip-1", "i-1", "instance", "LON1")
+	expectFakeSuccess(t, resp, err)
+
+	resp, err = c.UnassignIP("ip-1", "LON1")
+	expectFakeSuccess(t, resp, err)
 }

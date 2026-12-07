@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -377,5 +378,224 @@ func TestDeleteFirewallRule(t *testing.T) {
 	expected := &SimpleResponse{Result: "success"}
 	if !reflect.DeepEqual(got, expected) {
 		t.Errorf("Expected %+v, got %+v", expected, got)
+	}
+}
+
+const netFirewallRuleJSON = `{"id":"rule-1","firewall_id":"fw-1","protocol":"tcp","start_port":"80","end_port":"80","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow","label":"http","ports":"80"}`
+
+var netFirewallRule = FirewallRule{
+	ID:         "rule-1",
+	FirewallID: "fw-1",
+	Protocol:   "tcp",
+	StartPort:  "80",
+	EndPort:    "80",
+	Cidr:       []string{"0.0.0.0/0"},
+	Direction:  "ingress",
+	Action:     "allow",
+	Label:      "http",
+	Ports:      "80",
+}
+
+const netFirewallJSON = `{"id":"fw-1","name":"web","rules_count":1,"instance_count":2,"cluster_count":1,"loadbalancer_count":3,"network_id":"net-1","rules":[` + netFirewallRuleJSON + `]}`
+
+var netFirewall = Firewall{
+	ID:                "fw-1",
+	Name:              "web",
+	RulesCount:        1,
+	InstanceCount:     2,
+	ClusterCount:      1,
+	LoadBalancerCount: 3,
+	NetworkID:         "net-1",
+	Rules:             []FirewallRule{netFirewallRule},
+}
+
+const netFirewallResultJSON = `{"id":"fw-1","name":"web","result":"success"}`
+
+var netFirewallResult = &FirewallResult{ID: "fw-1", Name: "web", Result: "success"}
+
+func netNewFirewallConfig() *FirewallConfig {
+	createRules := false
+	return &FirewallConfig{
+		Name:        "web",
+		Region:      "TEST",
+		NetworkID:   "net-1",
+		CreateRules: &createRules,
+		Rules: []FirewallRule{{
+			Protocol:  "tcp",
+			StartPort: "443",
+			EndPort:   "443",
+			Cidr:      []string{"0.0.0.0/0"},
+			Direction: "ingress",
+			Action:    "allow",
+			Label:     "https",
+		}},
+	}
+}
+
+const netNewFirewallBody = `{"name":"web","region":"TEST","network_id":"net-1","create_rules":false,"rules":[{"protocol":"tcp","start_port":"443","end_port":"443","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow","label":"https"}]}`
+
+func netFirewallRuleConfig() *FirewallRuleConfig {
+	return &FirewallRuleConfig{
+		FirewallID: "fw-1",
+		Protocol:   "tcp",
+		StartPort:  "80",
+		EndPort:    "80",
+		Cidr:       []string{"0.0.0.0/0"},
+		Direction:  "ingress",
+		Action:     "allow",
+		Label:      "http",
+		Ports:      "80",
+	}
+}
+
+// netFirewallRuleConfigBody includes the region the client fills in.
+const netFirewallRuleConfigBody = `{"firewall_id":"fw-1","region":"TEST","protocol":"tcp","start_port":"80","end_port":"80","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow","label":"http","ports":"80"}`
+
+const netFindRulesJSON = `[{"id":"rule-aaa111"},{"id":"rule-bbb222"}]`
+
+var netFindRuleCases = []netFindCase{
+	{search: "rule-bbb222", wantID: "rule-bbb222"},
+	{search: "aaa", wantID: "rule-aaa111"},
+	{search: "rule-", wantErr: MultipleMatchesError},
+	{search: "missing", wantErr: ZeroMatchesError},
+}
+
+const netFindFirewallsJSON = `[
+	{"id":"net-aaa111","name":"web-frontend"},
+	{"id":"net-bbb222","name":"web"},
+	{"id":"net-ccc333","name":"db"},
+	{"id":"net-ddd444","name":"web-backend"}
+]`
+
+func TestFirewallRequests(t *testing.T) {
+	firewall := netFirewall
+	rule := netFirewallRule
+	runNetCases(t, []netCase{
+		{
+			name:  "ListFirewalls",
+			calls: []apiCall{{Method: "GET", Path: "/v2/firewalls", Response: "[" + netFirewallJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListFirewalls() },
+			want:  []Firewall{firewall},
+		},
+		{
+			name:  "FindFirewall",
+			calls: []apiCall{{Method: "GET", Path: "/v2/firewalls", Response: "[" + netFirewallJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindFirewall("web") },
+			want:  &firewall,
+		},
+		{
+			name:  "NewFirewall",
+			calls: []apiCall{{Method: "POST", Path: "/v2/firewalls", Body: netNewFirewallBody, Response: netFirewallResultJSON}},
+			run:   func(c *Client) (any, error) { return c.NewFirewall(netNewFirewallConfig()) },
+			want:  netFirewallResult,
+		},
+		{
+			name:  "RenameFirewall",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/firewalls/fw-1", Body: `{"name":"renamed","region":"TEST","network_id":""}`, Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.RenameFirewall("fw-1", &FirewallConfig{Name: "renamed"}) },
+			want:  netSuccess,
+		},
+		{
+			name:  "DeleteFirewall",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/firewalls/fw-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteFirewall("fw-1") },
+			want:  netSuccess,
+		},
+		{
+			name:  "NewFirewallRule",
+			calls: []apiCall{{Method: "POST", Path: "/v2/firewalls/fw-1/rules", Body: netFirewallRuleConfigBody, Response: netFirewallRuleJSON}},
+			run:   func(c *Client) (any, error) { return c.NewFirewallRule(netFirewallRuleConfig()) },
+			want:  &rule,
+		},
+		{
+			name:  "ListFirewallRules",
+			calls: []apiCall{{Method: "GET", Path: "/v2/firewalls/fw-1/rules", Response: "[" + netFirewallRuleJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListFirewallRules("fw-1") },
+			want:  []FirewallRule{rule},
+		},
+		{
+			name:  "FindFirewallRule",
+			calls: []apiCall{{Method: "GET", Path: "/v2/firewalls/fw-1/rules", Response: "[" + netFirewallRuleJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindFirewallRule("fw-1", "rule-1") },
+			want:  &rule,
+		},
+		{
+			name:  "DeleteFirewallRule",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/firewalls/fw-1/rules/rule-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteFirewallRule("fw-1", "rule-1") },
+			want:  netSuccess,
+		},
+	})
+}
+
+func TestNewFirewallRuleRequiresFirewallID(t *testing.T) {
+	client := newTestClient(t)
+	_, err := client.NewFirewallRule(&FirewallRuleConfig{Protocol: "tcp"})
+	if !errors.Is(err, IDisEmptyError) {
+		t.Errorf("got error %v, want %v", err, IDisEmptyError)
+	}
+}
+
+func TestFindFirewallMatching(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/firewalls", Response: netFindFirewallsJSON}
+	runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+		f, err := c.FindFirewall(search)
+		if err != nil {
+			return "", err
+		}
+		return f.ID, nil
+	}, netFindByIDOrName)
+}
+
+func TestFindFirewallRuleMatching(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/firewalls/fw-1/rules", Response: netFindRulesJSON}
+	runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+		r, err := c.FindFirewallRule("fw-1", search)
+		if err != nil {
+			return "", err
+		}
+		return r.ID, nil
+	}, netFindRuleCases)
+}
+
+func TestIsUsingDefaultRules(t *testing.T) {
+	const (
+		sshRule   = `{"protocol":"tcp","ports":"22","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow"}`
+		httpRule  = `{"protocol":"tcp","ports":"80","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow"}`
+		httpsRule = `{"protocol":"tcp","ports":"443","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow"}`
+	)
+	tests := []struct {
+		name  string
+		rules string
+		want  bool
+	}{
+		{name: "default rules in any order", rules: "[" + httpsRule + "," + sshRule + "," + httpRule + "]", want: true},
+		{name: "fewer rules", rules: "[" + sshRule + "," + httpRule + "]", want: false},
+		{name: "no rules", rules: "[]", want: false},
+		{name: "duplicated rule", rules: "[" + sshRule + "," + httpRule + "," + httpRule + "]", want: false},
+		{name: "extra rule", rules: "[" + sshRule + "," + httpRule + "," + httpsRule + "," + httpsRule + "]", want: false},
+		{name: "different port", rules: "[" + sshRule + "," + httpRule + `,{"protocol":"tcp","ports":"8443","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow"}]`, want: false},
+		{name: "restricted cidr", rules: "[" + sshRule + "," + httpRule + `,{"protocol":"tcp","ports":"443","cidr":["10.0.0.0/8"],"direction":"ingress","action":"allow"}]`, want: false},
+		{name: "rule without cidr", rules: "[" + sshRule + "," + httpRule + `,{"protocol":"tcp","ports":"443","direction":"ingress","action":"allow"}]`, want: false},
+		{name: "egress rule", rules: "[" + sshRule + "," + httpRule + `,{"protocol":"tcp","ports":"443","cidr":["0.0.0.0/0"],"direction":"egress","action":"allow"}]`, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/firewalls/fw-1/rules", Response: tt.rules})
+			got, err := client.IsUsingDefaultRules("fw-1")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsUsingDefaultRulesListError(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/firewalls/fw-1/rules", Status: 500, Response: `{"status":500}`})
+	if _, err := client.IsUsingDefaultRules("fw-1"); err == nil {
+		t.Error("got nil error when listing rules fails")
 	}
 }

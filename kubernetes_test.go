@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -703,4 +704,335 @@ func TestListAvailableKubernetesVersions(t *testing.T) {
 	if !reflect.DeepEqual(got, expected) {
 		t.Errorf("Expected %+v, got %+v", expected, got)
 	}
+}
+
+func TestListKubernetesClustersPaginates(t *testing.T) {
+	client := newTestClient(t,
+		apiCall{Method: "GET", Path: "/v2/kubernetes/clusters", Query: pagedListQuery(1), Response: `{"page":1,"per_page":100,"pages":2,"items":[{"id":"k8s-1","name":"first"}]}`},
+		apiCall{Method: "GET", Path: "/v2/kubernetes/clusters", Query: pagedListQuery(2), Response: `{"page":2,"per_page":100,"pages":2,"items":[{"id":"k8s-2","name":"second"}]}`},
+	)
+	got, err := client.ListKubernetesClusters()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &PaginatedKubernetesClusters{Page: 1, Pages: 1, PerPage: 2, Items: []KubernetesCluster{{ID: "k8s-1", Name: "first"}, {ID: "k8s-2", Name: "second"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestFindKubernetesClusterMatching(t *testing.T) {
+	list := `{"page":1,"per_page":100,"pages":1,"items":[
+		{"id":"k8s-1111","name":"prod-eu"},
+		{"id":"k8s-2222","name":"prod-us"},
+		{"id":"k8s-3333","name":"Prod"},
+		{"id":"k8s-4444","name":"prod-apac"}
+	]}`
+	tests := []struct {
+		search  string
+		wantID  string
+		wantErr error
+	}{
+		{search: "k8s-2222", wantID: "k8s-2222"},
+		{search: "prod", wantID: "k8s-3333"},
+		{search: "EU", wantID: "k8s-1111"},
+		{search: "3333", wantID: "k8s-3333"},
+		{search: "prod-", wantErr: MultipleMatchesError},
+		{search: "staging", wantErr: ZeroMatchesError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.search, func(t *testing.T) {
+			calls := []apiCall{{Method: "GET", Path: "/v2/kubernetes/clusters", Query: pagedListQuery(1), Response: list}}
+			if tt.wantErr == nil {
+				calls = append(calls, apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/" + tt.wantID, Response: `{"id":"` + tt.wantID + `","kubeconfig":"config"}`})
+			}
+			client := newTestClient(t, calls...)
+			got, err := client.FindKubernetesCluster(tt.search)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("got error %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != tt.wantID || got.KubeConfig != "config" {
+				t.Errorf("got cluster %q with kubeconfig %q, want %q with the fetched one", got.ID, got.KubeConfig, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestFindKubernetesClusterFailures(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/kubernetes/clusters", Query: pagedListQuery(1), Response: `{"pages":1,"items":[{"id":"k8s-1","name":"prod"}]}`}
+	tests := []struct {
+		name  string
+		calls []apiCall
+	}{
+		{name: "list fails", calls: []apiCall{{Method: "GET", Path: "/v2/kubernetes/clusters", Query: pagedListQuery(1), Status: 500, Response: internalErrorV2Body}}},
+		{name: "get fails", calls: []apiCall{list, {Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1", Status: 500, Response: internalErrorV2Body}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t, tt.calls...)
+			if _, err := client.FindKubernetesCluster("prod"); !errors.Is(err, InternalServerError) {
+				t.Errorf("got error %v, want %v", err, InternalServerError)
+			}
+		})
+	}
+}
+
+func TestNewKubernetesClustersRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method: "POST",
+		Path:   "/v2/kubernetes/clusters",
+		// The region always comes from the client, whatever the config says.
+		Body: `{"name":"prod","region":"TEST","cluster_type":"k3s","kubernetes_version":"1.30.0-k3s1","network_id":"net-1",
+			"pools":[{"id":"pool-1","count":2,"size":"g4s.kube.small","taints":null}],"applications":"traefik","firewall_id":"fw-1","cni_plugin":"cilium"}`,
+		Response: `{"id":"k8s-1","name":"prod","status":"BUILDING","cluster_type":"k3s","network_id":"net-1","firewall_id":"fw-1","cni_plugin":"cilium"}`,
+	})
+	got, err := client.NewKubernetesClusters(&KubernetesClusterConfig{
+		Name:              "prod",
+		Region:            "LON1",
+		ClusterType:       "k3s",
+		KubernetesVersion: "1.30.0-k3s1",
+		NetworkID:         "net-1",
+		Pools:             []KubernetesClusterPoolConfig{{ID: "pool-1", Count: 2, Size: "g4s.kube.small"}},
+		Applications:      "traefik",
+		FirewallID:        "fw-1",
+		CNIPlugin:         "cilium",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &KubernetesCluster{ID: "k8s-1", Name: "prod", Status: "BUILDING", ClusterType: "k3s", NetworkID: "net-1", FirewallID: "fw-1", CNIPlugin: "cilium"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestGetKubernetesClusterRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v2/kubernetes/clusters/k8s-1",
+		Response: `{"id":"k8s-1","name":"prod","ready":true,"kubeconfig":"config","pools":[{"id":"pool-1","count":2}],"created_at":"2026-10-20T08:55:00Z"}`,
+	})
+	got, err := client.GetKubernetesCluster("k8s-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &KubernetesCluster{
+		ID: "k8s-1", Name: "prod", Ready: true, KubeConfig: "config",
+		Pools:     []KubernetesPool{{ID: "pool-1", Count: 2}},
+		CreatedAt: time.Date(2026, 10, 20, 8, 55, 0, 0, time.UTC),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestGetKubernetesClusterNotFound(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v2/kubernetes/clusters/k8s-9",
+		Status:   404,
+		Response: `{"code":"database_kubernetes_cluster_not_found","reason":"cluster not found"}`,
+	})
+	if _, err := client.GetKubernetesCluster("k8s-9"); !errors.Is(err, DatabaseKubernetesClusterNotFoundError) {
+		t.Errorf("got error %v, want %v", err, DatabaseKubernetesClusterNotFoundError)
+	}
+}
+
+func TestUpdateKubernetesClusterRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "PUT",
+		Path:     "/v2/kubernetes/clusters/k8s-1",
+		Body:     `{"name":"prod-2","region":"TEST","kubernetes_version":"1.31.0-k3s1","firewall_id":"fw-2"}`,
+		Response: `{"id":"k8s-1","name":"prod-2","kubernetes_version":"1.31.0-k3s1","firewall_id":"fw-2"}`,
+	})
+	got, err := client.UpdateKubernetesCluster("k8s-1", &KubernetesClusterConfig{Name: "prod-2", KubernetesVersion: "1.31.0-k3s1", FirewallID: "fw-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &KubernetesCluster{ID: "k8s-1", Name: "prod-2", KubernetesVersion: "1.31.0-k3s1", FirewallID: "fw-2"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestListKubernetesMarketplaceApplicationsRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v2/kubernetes/applications",
+		Response: `[{"name":"Redis","version":"7","maintainer":"civo","description":"cache","post_install":"","url":"https://redis.io","category":"database","plans":[{"label":"small","configuration":{"MEMORY":{"value":"1Gi"}}}]}]`,
+	})
+	got, err := client.ListKubernetesMarketplaceApplications()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []KubernetesMarketplaceApplication{{
+		Name: "Redis", Version: "7", Maintainer: "civo", Description: "cache", URL: "https://redis.io", Category: "database",
+		Plans: []KubernetesMarketplacePlan{{Label: "small", Configuration: map[string]KubernetesPlanConfiguration{"MEMORY": {Value: "1Gi"}}}},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestDeleteKubernetesClusterRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "DELETE", Path: "/v2/kubernetes/clusters/k8s-1", Response: `{"result":"success"}`})
+	got, err := client.DeleteKubernetesCluster("k8s-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Result != ResultSuccess {
+		t.Errorf("got result %q, want %q", got.Result, ResultSuccess)
+	}
+}
+
+func TestRecycleKubernetesClusterRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "POST",
+		Path:     "/v2/kubernetes/clusters/k8s-1/recycle",
+		Body:     `{"hostname":"node-a","region":"TEST"}`,
+		Response: `{"result":"success"}`,
+	})
+	got, err := client.RecycleKubernetesCluster("k8s-1", "node-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Result != ResultSuccess {
+		t.Errorf("got result %q, want %q", got.Result, ResultSuccess)
+	}
+}
+
+func TestListAvailableKubernetesVersionsRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v2/kubernetes/versions",
+		Response: `[{"label":"1.30","version":"1.30.0-k3s1","type":"stable","default":true,"clusterType":"k3s"},{"label":"1.29","version":"1.29.0-k3s1","type":"deprecated"}]`,
+	})
+	got, err := client.ListAvailableKubernetesVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []KubernetesVersion{
+		{Label: "1.30", Version: "1.30.0-k3s1", Type: "stable", Default: true, ClusterType: "k3s"},
+		{Label: "1.29", Version: "1.29.0-k3s1", Type: "deprecated"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestListKubernetesClusterInstances(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v2/kubernetes/clusters/k8s-1/instances",
+		Response: `[{"id":"i-1","hostname":"node-a","size":"g4s.kube.small","public_ip":"1.2.3.4"},{"id":"i-2","hostname":"node-b"}]`,
+	})
+	got, err := client.ListKubernetesClusterInstances("k8s-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Instance{{ID: "i-1", Hostname: "node-a", Size: "g4s.kube.small", PublicIP: "1.2.3.4"}, {ID: "i-2", Hostname: "node-b"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestFindKubernetesClusterInstance(t *testing.T) {
+	list := `[{"id":"i-1111","hostname":"node-pool-a"},{"id":"i-2222","hostname":"node-pool-b"},{"id":"i-3333","hostname":"Node"},{"id":"i-4444","hostname":"node-pool-c"}]`
+	tests := []struct {
+		search  string
+		wantID  string
+		wantErr error
+	}{
+		{search: "i-2222", wantID: "i-2222"},
+		{search: "node", wantID: "i-3333"},
+		{search: "POOL-A", wantID: "i-1111"},
+		{search: "3333", wantID: "i-3333"},
+		{search: "pool", wantErr: MultipleMatchesError},
+		{search: "master", wantErr: ZeroMatchesError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.search, func(t *testing.T) {
+			client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/instances", Response: list})
+			got, err := client.FindKubernetesClusterInstance("k8s-1", tt.search)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Errorf("got error %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ID != tt.wantID {
+				t.Errorf("got instance %q, want %q", got.ID, tt.wantID)
+			}
+		})
+	}
+}
+
+func TestKubernetesFailures(t *testing.T) {
+	assertCallFailures(t, internalErrorV2Body, InternalServerError, []failingCall{
+		{
+			name: "ListKubernetesClusters",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/clusters", Query: pagedListQuery(1)},
+			run:  func(c *Client) error { _, err := c.ListKubernetesClusters(); return err },
+		},
+		{
+			name: "NewKubernetesClusters",
+			call: apiCall{Method: "POST", Path: "/v2/kubernetes/clusters", Body: `{"name":"prod","region":"TEST"}`},
+			run: func(c *Client) error {
+				_, err := c.NewKubernetesClusters(&KubernetesClusterConfig{Name: "prod"})
+				return err
+			},
+		},
+		{
+			name: "GetKubernetesCluster",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1"},
+			run:  func(c *Client) error { _, err := c.GetKubernetesCluster("k8s-1"); return err },
+		},
+		{
+			name: "UpdateKubernetesCluster",
+			call: apiCall{Method: "PUT", Path: "/v2/kubernetes/clusters/k8s-1", Body: `{"name":"prod","region":"TEST"}`},
+			run: func(c *Client) error {
+				_, err := c.UpdateKubernetesCluster("k8s-1", &KubernetesClusterConfig{Name: "prod"})
+				return err
+			},
+		},
+		{
+			name: "ListKubernetesMarketplaceApplications",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/applications"},
+			run:  func(c *Client) error { _, err := c.ListKubernetesMarketplaceApplications(); return err },
+		},
+		{
+			name: "DeleteKubernetesCluster",
+			call: apiCall{Method: "DELETE", Path: "/v2/kubernetes/clusters/k8s-1"},
+			run:  func(c *Client) error { _, err := c.DeleteKubernetesCluster("k8s-1"); return err },
+		},
+		{
+			name: "RecycleKubernetesCluster",
+			call: apiCall{Method: "POST", Path: "/v2/kubernetes/clusters/k8s-1/recycle", Body: `{"hostname":"node-a","region":"TEST"}`},
+			run:  func(c *Client) error { _, err := c.RecycleKubernetesCluster("k8s-1", "node-a"); return err },
+		},
+		{
+			name: "ListAvailableKubernetesVersions",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/versions"},
+			run:  func(c *Client) error { _, err := c.ListAvailableKubernetesVersions(); return err },
+		},
+		{
+			name: "ListKubernetesClusterInstances",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/instances"},
+			run:  func(c *Client) error { _, err := c.ListKubernetesClusterInstances("k8s-1"); return err },
+		},
+		{
+			name: "FindKubernetesClusterInstance",
+			call: apiCall{Method: "GET", Path: "/v2/kubernetes/clusters/k8s-1/instances"},
+			run:  func(c *Client) error { _, err := c.FindKubernetesClusterInstance("k8s-1", "node-a"); return err },
+		},
+	})
 }

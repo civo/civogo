@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -977,4 +978,371 @@ func TestFindVPCIP_OnSecondPage(t *testing.T) {
 	if got.ID != wantID {
 		t.Errorf("Expected ID %s, got %s", wantID, got.ID)
 	}
+}
+
+func TestVPCRequests(t *testing.T) {
+	network := netNetwork
+	firewall := netFirewall
+	rule := netFirewallRule
+	lb := netLoadBalancer
+	ip := netIP
+	runNetCases(t, []netCase{
+		{
+			name:  "GetDefaultVPCNetwork",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/networks", Response: `[{"id":"net-0","default":false},` + netNetworkJSON + `]`}},
+			run:   func(c *Client) (any, error) { return c.GetDefaultVPCNetwork() },
+			want:  &network,
+		},
+		{
+			name:  "GetVPCNetwork",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/networks/net-1", Response: netNetworkJSON}},
+			run:   func(c *Client) (any, error) { return c.GetVPCNetwork("net-1") },
+			want:  &network,
+		},
+		{
+			name:  "NewVPCNetwork",
+			calls: []apiCall{{Method: "POST", Path: "/v2/vpc/networks", Body: netLabelOnlyBody, Response: netNetworkResultJSON}},
+			run:   func(c *Client) (any, error) { return c.NewVPCNetwork("private") },
+			want:  netNetworkResult,
+		},
+		{
+			name:  "ListVPCNetworks",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/networks", Response: "[" + netNetworkJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListVPCNetworks() },
+			want:  []Network{network},
+		},
+		{
+			name:  "FindVPCNetwork",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/networks", Response: "[" + netNetworkJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindVPCNetwork("Default") },
+			want:  &network,
+		},
+		{
+			name:  "RenameVPCNetwork",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/vpc/networks/net-2", Body: netLabelOnlyBody, Response: netNetworkResultJSON}},
+			run:   func(c *Client) (any, error) { return c.RenameVPCNetwork("private", "net-2") },
+			want:  netNetworkResult,
+		},
+		{
+			name:  "DeleteVPCNetwork",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/vpc/networks/net-2", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteVPCNetwork("net-2") },
+			want:  netSuccess,
+		},
+		{
+			name:  "CreateVPCNetwork",
+			calls: []apiCall{{Method: "POST", Path: "/v2/vpc/networks", Body: netFullNetworkConfigBody, Response: netNetworkResultJSON}},
+			run:   func(c *Client) (any, error) { return c.CreateVPCNetwork(netFullNetworkConfig()) },
+			want:  netNetworkResult,
+		},
+		{
+			name:  "UpdateVPCNetwork",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/vpc/networks/net-2", Body: netFullNetworkConfigBody, Response: netNetworkResultJSON}},
+			run:   func(c *Client) (any, error) { return c.UpdateVPCNetwork("net-2", netFullNetworkConfig()) },
+			want:  netNetworkResult,
+		},
+		{
+			name:  "GetVPCSubnet",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/networks/net-1/subnets/sub-1", Response: netSubnetJSON}},
+			run:   func(c *Client) (any, error) { return c.GetVPCSubnet("net-1", "sub-1") },
+			want:  netSubnet,
+		},
+		{
+			name:  "ListVPCSubnets",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/networks/net-1/subnets", Response: "[" + netSubnetJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListVPCSubnets("net-1") },
+			want:  []Subnet{*netSubnet},
+		},
+		{
+			name:  "CreateVPCSubnet",
+			calls: []apiCall{{Method: "POST", Path: "/v2/vpc/networks/net-1/subnets", Body: `{"name":"backend"}`, Response: netSubnetJSON}},
+			run:   func(c *Client) (any, error) { return c.CreateVPCSubnet("net-1", SubnetConfig{Name: "backend"}) },
+			want:  netSubnet,
+		},
+		{
+			name:  "FindVPCSubnet",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/networks/net-1/subnets", Response: "[" + netSubnetJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindVPCSubnet("sub-1", "net-1") },
+			want:  netSubnet,
+		},
+		{
+			name: "AttachVPCSubnetToInstance",
+			calls: []apiCall{{
+				Method:   "POST",
+				Path:     "/v2/vpc/networks/net-1/subnets/sub-1/routes",
+				Body:     `{"resource_id":"inst-1","resource_type":"instance"}`,
+				Response: netRouteJSON,
+			}},
+			run: func(c *Client) (any, error) {
+				return c.AttachVPCSubnetToInstance("net-1", "sub-1", &CreateRoute{ResourceID: "inst-1", ResourceType: "instance"})
+			},
+			want: netRoute,
+		},
+		{
+			name:  "DetachVPCSubnetFromInstance",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/vpc/networks/net-1/subnets/sub-1/routes", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DetachVPCSubnetFromInstance("net-1", "sub-1") },
+			want:  netSuccess,
+		},
+		{
+			name:  "DeleteVPCSubnet",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/vpc/networks/net-1/subnets/sub-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteVPCSubnet("net-1", "sub-1") },
+			want:  netSuccess,
+		},
+		{
+			name:  "ListVPCFirewalls",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/firewalls", Response: "[" + netFirewallJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListVPCFirewalls() },
+			want:  []Firewall{firewall},
+		},
+		{
+			name:  "FindVPCFirewall",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/firewalls", Response: "[" + netFirewallJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindVPCFirewall("fw-1") },
+			want:  &firewall,
+		},
+		{
+			name:  "NewVPCFirewall",
+			calls: []apiCall{{Method: "POST", Path: "/v2/vpc/firewalls", Body: netNewFirewallBody, Response: netFirewallResultJSON}},
+			run:   func(c *Client) (any, error) { return c.NewVPCFirewall(netNewFirewallConfig()) },
+			want:  netFirewallResult,
+		},
+		{
+			name:  "RenameVPCFirewall",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/vpc/firewalls/fw-1", Body: `{"name":"renamed","region":"TEST","network_id":""}`, Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.RenameVPCFirewall("fw-1", &FirewallConfig{Name: "renamed"}) },
+			want:  netSuccess,
+		},
+		{
+			name:  "DeleteVPCFirewall",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/vpc/firewalls/fw-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteVPCFirewall("fw-1") },
+			want:  netSuccess,
+		},
+		{
+			name:  "NewVPCFirewallRule",
+			calls: []apiCall{{Method: "POST", Path: "/v2/vpc/firewalls/fw-1/rules", Body: netFirewallRuleConfigBody, Response: netFirewallRuleJSON}},
+			run:   func(c *Client) (any, error) { return c.NewVPCFirewallRule(netFirewallRuleConfig()) },
+			want:  &rule,
+		},
+		{
+			name:  "ListVPCFirewallRules",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/firewalls/fw-1/rules", Response: "[" + netFirewallRuleJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListVPCFirewallRules("fw-1") },
+			want:  []FirewallRule{rule},
+		},
+		{
+			name:  "FindVPCFirewallRule",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/firewalls/fw-1/rules", Response: "[" + netFirewallRuleJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindVPCFirewallRule("fw-1", "rule-1") },
+			want:  &rule,
+		},
+		{
+			name:  "DeleteVPCFirewallRule",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/vpc/firewalls/fw-1/rules/rule-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteVPCFirewallRule("fw-1", "rule-1") },
+			want:  netSuccess,
+		},
+		{
+			name:  "ListVPCLoadBalancers",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/loadbalancers", Response: "[" + netLoadBalancerJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListVPCLoadBalancers() },
+			want:  []LoadBalancer{lb},
+		},
+		{
+			name:  "GetVPCLoadBalancer",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/loadbalancers/lb-1", Response: netLoadBalancerJSON}},
+			run:   func(c *Client) (any, error) { return c.GetVPCLoadBalancer("lb-1") },
+			want:  &lb,
+		},
+		{
+			name:  "FindVPCLoadBalancer",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/loadbalancers", Response: "[" + netLoadBalancerJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindVPCLoadBalancer("lb-1") },
+			want:  &lb,
+		},
+		{
+			name:  "CreateVPCLoadBalancer",
+			calls: []apiCall{{Method: "POST", Path: "/v2/vpc/loadbalancers", Body: netLoadBalancerConfigBody, Response: netLoadBalancerJSON}},
+			run:   func(c *Client) (any, error) { return c.CreateVPCLoadBalancer(netLoadBalancerConfig()) },
+			want:  &lb,
+		},
+		{
+			name:  "UpdateVPCLoadBalancer",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/vpc/loadbalancers/lb-1", Body: netLoadBalancerUpdateBody, Response: netLoadBalancerJSON}},
+			run:   func(c *Client) (any, error) { return c.UpdateVPCLoadBalancer("lb-1", netLoadBalancerUpdateConfig()) },
+			want:  &lb,
+		},
+		{
+			name:  "DeleteVPCLoadBalancer",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/vpc/loadbalancers/lb-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteVPCLoadBalancer("lb-1") },
+			want:  netSuccess,
+		},
+		{
+			name:  "ListVPCIPs",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/ips", Query: netPageQuery("1"), Response: `{"page":1,"per_page":100,"pages":1,"items":[` + netIPJSON + `]}`}},
+			run:   func(c *Client) (any, error) { return c.ListVPCIPs() },
+			want:  &PaginatedIPs{Page: 1, PerPage: 1, Pages: 1, Items: []IP{ip}},
+		},
+		{
+			name: "ListVPCIPs across pages",
+			calls: []apiCall{
+				{Method: "GET", Path: "/v2/vpc/ips", Query: netPageQuery("1"), Response: `{"page":1,"per_page":100,"pages":2,"items":[` + netIPJSON + `]}`},
+				{Method: "GET", Path: "/v2/vpc/ips", Query: netPageQuery("2"), Response: `{"page":2,"per_page":100,"pages":2,"items":[{"id":"ip-2","ip":"74.220.1.2"}]}`},
+			},
+			run:  func(c *Client) (any, error) { return c.ListVPCIPs() },
+			want: &PaginatedIPs{Page: 1, PerPage: 2, Pages: 1, Items: []IP{ip, {ID: "ip-2", IP: "74.220.1.2"}}},
+		},
+		{
+			name:  "GetVPCIP",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/ips/ip-1", Response: netIPJSON}},
+			run:   func(c *Client) (any, error) { return c.GetVPCIP("ip-1") },
+			want:  &ip,
+		},
+		{
+			name:  "FindVPCIP",
+			calls: []apiCall{{Method: "GET", Path: "/v2/vpc/ips", Query: netPageQuery("1"), Response: `{"page":1,"per_page":100,"pages":1,"items":[` + netIPJSON + `]}`}},
+			run:   func(c *Client) (any, error) { return c.FindVPCIP("web-ip") },
+			want:  &ip,
+		},
+		{
+			name:  "NewVPCIP",
+			calls: []apiCall{{Method: "POST", Path: "/v2/vpc/ips", Body: `{"name":"web-ip","region":"TEST"}`, Response: netIPJSON}},
+			run:   func(c *Client) (any, error) { return c.NewVPCIP(&CreateIPRequest{Name: "web-ip", Region: "TEST"}) },
+			want:  &ip,
+		},
+		{
+			name:  "UpdateVPCIP",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/vpc/ips/ip-1", Body: `{"name":"web-ip","region":"TEST"}`, Response: netIPJSON}},
+			run: func(c *Client) (any, error) {
+				return c.UpdateVPCIP("ip-1", &UpdateIPRequest{Name: "web-ip", Region: "TEST"})
+			},
+			want: &ip,
+		},
+		{
+			name: "AssignVPCIP",
+			calls: []apiCall{{
+				Method:   "POST",
+				Path:     "/v2/vpc/ips/ip-1/actions",
+				Body:     `{"action":"assign","assign_to_id":"lb-1","assign_to_type":"loadbalancer","region":"TEST"}`,
+				Response: `{"result":"success"}`,
+			}},
+			run:  func(c *Client) (any, error) { return c.AssignVPCIP("ip-1", "lb-1", "loadbalancer", "TEST") },
+			want: netSuccess,
+		},
+		{
+			name: "UnassignVPCIP",
+			calls: []apiCall{{
+				Method:   "POST",
+				Path:     "/v2/vpc/ips/ip-1/actions",
+				Body:     `{"action":"unassign","assign_to_id":"","assign_to_type":"","region":"TEST"}`,
+				Response: `{"result":"success"}`,
+			}},
+			run:  func(c *Client) (any, error) { return c.UnassignVPCIP("ip-1", "TEST") },
+			want: netSuccess,
+		},
+		{
+			name:  "DeleteVPCIP",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/vpc/ips/ip-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteVPCIP("ip-1") },
+			want:  netSuccess,
+		},
+	})
+}
+
+func TestGetDefaultVPCNetworkWithoutDefault(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/vpc/networks", Response: `[{"id":"net-0","default":false}]`})
+	if _, err := client.GetDefaultVPCNetwork(); err == nil {
+		t.Error("got nil error when no network is the default")
+	}
+}
+
+func TestNewVPCFirewallRuleRequiresFirewallID(t *testing.T) {
+	client := newTestClient(t)
+	_, err := client.NewVPCFirewallRule(&FirewallRuleConfig{Protocol: "tcp"})
+	if !errors.Is(err, IDisEmptyError) {
+		t.Errorf("got error %v, want %v", err, IDisEmptyError)
+	}
+}
+
+func TestAssignVPCIPRequiresResource(t *testing.T) {
+	tests := []struct {
+		name, resourceID, resourceType string
+	}{
+		{name: "no resource ID", resourceType: "instance"},
+		{name: "no resource type", resourceID: "inst-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t)
+			if _, err := client.AssignVPCIP("ip-1", tt.resourceID, tt.resourceType, "TEST"); err == nil {
+				t.Error("got nil error")
+			}
+		})
+	}
+}
+
+func TestFindVPCResourceMatching(t *testing.T) {
+	t.Run("FindVPCNetwork", func(t *testing.T) {
+		list := apiCall{Method: "GET", Path: "/v2/vpc/networks", Response: netFindNetworksJSON}
+		runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+			n, err := c.FindVPCNetwork(search)
+			if err != nil {
+				return "", err
+			}
+			return n.ID, nil
+		}, netFindNetworkCases)
+	})
+	t.Run("FindVPCSubnet", func(t *testing.T) {
+		list := apiCall{Method: "GET", Path: "/v2/vpc/networks/net-1/subnets", Response: netFindSubnetsJSON}
+		runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+			s, err := c.FindVPCSubnet(search, "net-1")
+			if err != nil {
+				return "", err
+			}
+			return s.ID, nil
+		}, netFindByIDOrName)
+	})
+	t.Run("FindVPCFirewall", func(t *testing.T) {
+		list := apiCall{Method: "GET", Path: "/v2/vpc/firewalls", Response: netFindFirewallsJSON}
+		runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+			f, err := c.FindVPCFirewall(search)
+			if err != nil {
+				return "", err
+			}
+			return f.ID, nil
+		}, netFindByIDOrName)
+	})
+	t.Run("FindVPCFirewallRule", func(t *testing.T) {
+		list := apiCall{Method: "GET", Path: "/v2/vpc/firewalls/fw-1/rules", Response: netFindRulesJSON}
+		runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+			r, err := c.FindVPCFirewallRule("fw-1", search)
+			if err != nil {
+				return "", err
+			}
+			return r.ID, nil
+		}, netFindRuleCases)
+	})
+	t.Run("FindVPCLoadBalancer", func(t *testing.T) {
+		list := apiCall{Method: "GET", Path: "/v2/vpc/loadbalancers", Response: netFindLoadBalancersJSON}
+		runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+			lb, err := c.FindVPCLoadBalancer(search)
+			if err != nil {
+				return "", err
+			}
+			return lb.ID, nil
+		}, netFindByIDOrName)
+	})
+	t.Run("FindVPCIP", func(t *testing.T) {
+		list := apiCall{Method: "GET", Path: "/v2/vpc/ips", Query: netPageQuery("1"), Response: netFindIPsJSON}
+		runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+			ip, err := c.FindVPCIP(search)
+			if err != nil {
+				return "", err
+			}
+			return ip.ID, nil
+		}, netFindIPCases)
+	})
 }

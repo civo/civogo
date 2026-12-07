@@ -1,6 +1,8 @@
 package civogo
 
 import (
+	"net/url"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -60,4 +62,43 @@ func TestListCharges(t *testing.T) {
 	if got[0].SizeGigabytes != 200 {
 		t.Errorf("Expected %d, got %d", 200, got[0].SizeGigabytes)
 	}
+}
+
+func TestListChargesRequest(t *testing.T) {
+	from := time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2023, 1, 31, 23, 59, 59, 0, time.UTC)
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v2/charges",
+		Query:    url.Values{"from": {"2023-01-01T00:00:00Z"}, "to": {"2023-01-31T23:59:59Z"}},
+		Response: `[{"code":"instance-g3.small","label":"web-1","from":"2023-01-01T00:00:00Z","to":"2023-01-02T00:00:00Z","num_hours":24,"size_gb":25}]`,
+	})
+
+	got, err := client.ListCharges(from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Charge{{
+		Code:          "instance-g3.small",
+		Label:         "web-1",
+		From:          from,
+		To:            time.Date(2023, 1, 2, 0, 0, 0, 0, time.UTC),
+		NumHours:      24,
+		SizeGigabytes: 25,
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestListChargesErrors(t *testing.T) {
+	from := time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC)
+	checkMethodErrors(t, []methodErrorCase{{
+		name: "ListCharges",
+		call: apiCall{Method: "GET", Path: "/v2/charges", Query: url.Values{"from": {"2023-01-01T00:00:00Z"}, "to": {"2023-01-01T00:00:00Z"}}},
+		run: func(c *Client) error {
+			_, err := c.ListCharges(from, from)
+			return err
+		},
+	}})
 }

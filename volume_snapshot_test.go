@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"net/url"
 	"reflect"
 	"testing"
 )
@@ -103,4 +104,61 @@ func TestDeleteVolumeSnapshot(t *testing.T) {
 	if !reflect.DeepEqual(got, expected) {
 		t.Errorf("Expected %+v, got %+v", expected, got)
 	}
+}
+
+// volumeSnapshotQuery is the query every /v2/snapshots request for a volume
+// snapshot carries.
+var volumeSnapshotQuery = url.Values{"resource_type": {"volume"}}
+
+func TestVolumeSnapshotRequests(t *testing.T) {
+	t.Run("list", func(t *testing.T) {
+		client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/snapshots", Query: volumeSnapshotQuery, Response: "[" + volumeSnapshotJSON + "]"})
+		got, err := client.ListVolumeSnapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []VolumeSnapshot{volumeSnapshotWant}; !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	})
+	t.Run("get", func(t *testing.T) {
+		client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/snapshots/snap-1", Query: volumeSnapshotQuery, Response: volumeSnapshotJSON})
+		got, err := client.GetVolumeSnapshot("snap-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(*got, volumeSnapshotWant) {
+			t.Errorf("got %+v, want %+v", *got, volumeSnapshotWant)
+		}
+	})
+	t.Run("delete", func(t *testing.T) {
+		client := newTestClient(t, apiCall{Method: "DELETE", Path: "/v2/snapshots/snap-1", Query: volumeSnapshotQuery, Response: `{"result":"success"}`})
+		got, err := client.DeleteVolumeSnapshot("snap-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Result != ResultSuccess {
+			t.Errorf("got result %q, want %q", got.Result, ResultSuccess)
+		}
+	})
+}
+
+func TestVolumeSnapshotFailures(t *testing.T) {
+	assertCallFailures(t, internalErrorV2Body, InternalServerError, []failingCall{
+		{
+			name: "ListVolumeSnapshots",
+			call: apiCall{Method: "GET", Path: "/v2/snapshots", Query: volumeSnapshotQuery},
+			run:  func(c *Client) error { _, err := c.ListVolumeSnapshots(); return err },
+		},
+		{
+			name: "GetVolumeSnapshot",
+			call: apiCall{Method: "GET", Path: "/v2/snapshots/snap-1", Query: volumeSnapshotQuery},
+			run:  func(c *Client) error { _, err := c.GetVolumeSnapshot("snap-1"); return err },
+		},
+		{
+			name: "DeleteVolumeSnapshot",
+			call: apiCall{Method: "DELETE", Path: "/v2/snapshots/snap-1", Query: volumeSnapshotQuery},
+			run:  func(c *Client) error { _, err := c.DeleteVolumeSnapshot("snap-1"); return err },
+		},
+	})
 }

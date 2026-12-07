@@ -195,3 +195,74 @@ func TestListDatabaseBackup_TrailingItem(t *testing.T) {
 		t.Errorf("expected merged Page=1 Pages=1 PerPage=%d, got Page=%d Pages=%d PerPage=%d", total, got.Page, got.Pages, got.PerPage)
 	}
 }
+
+func TestPaginateAllFetchError(t *testing.T) {
+	fetchErr := errors.New("fetch failed")
+	calls := 0
+	got, err := paginateAll("things", func(page, perPage int) ([]int, int, error) {
+		calls++
+		if page == 2 {
+			return nil, 0, fetchErr
+		}
+		return []int{page}, 3, nil
+	})
+	if !errors.Is(err, fetchErr) || got != nil {
+		t.Errorf("got %v, %v, want nil, %v", got, err, fetchErr)
+	}
+	if calls != 2 {
+		t.Errorf("got %d fetches, want 2", calls)
+	}
+}
+
+func TestPaginateAllRequestsEachPage(t *testing.T) {
+	var pages []int
+	got, err := paginateAll("things", func(page, perPage int) ([]int, int, error) {
+		if perPage != paginationPerPage {
+			t.Errorf("got perPage %d, want %d", perPage, paginationPerPage)
+		}
+		pages = append(pages, page)
+		return []int{page * 10, page*10 + 1}, 3, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(pages) != "[1 2 3]" || fmt.Sprint(got) != "[10 11 20 21 30 31]" {
+		t.Errorf("fetched pages %v, got items %v", pages, got)
+	}
+}
+
+func TestPaginateAllItemCap(t *testing.T) {
+	// One page holding more than the item cap must fail rather than truncate.
+	_, err := paginateAll("things", func(page, perPage int) ([]int, int, error) {
+		return make([]int, paginationMaxItems+1), 1, nil
+	})
+	want := ErrPaginationCapExceeded{Resource: "things", PagesSeen: 1, ItemsSeen: paginationMaxItems + 1, TotalPages: 1}
+	var capErr ErrPaginationCapExceeded
+	if !errors.As(err, &capErr) || capErr != want {
+		t.Fatalf("got %v, want %+v", err, want)
+	}
+}
+
+func TestPaginateAllPageCap(t *testing.T) {
+	fetches := 0
+	_, err := paginateAll("things", func(page, perPage int) ([]int, int, error) {
+		fetches++
+		return []int{page}, paginationMaxPages * 2, nil
+	})
+	want := ErrPaginationCapExceeded{Resource: "things", PagesSeen: paginationMaxPages, ItemsSeen: paginationMaxPages, TotalPages: paginationMaxPages * 2}
+	var capErr ErrPaginationCapExceeded
+	if !errors.As(err, &capErr) || capErr != want {
+		t.Fatalf("got %v, want %+v", err, want)
+	}
+	if fetches != paginationMaxPages {
+		t.Errorf("got %d fetches, want %d", fetches, paginationMaxPages)
+	}
+}
+
+func TestErrPaginationCapExceededMessage(t *testing.T) {
+	err := ErrPaginationCapExceeded{Resource: "ips", PagesSeen: 100, ItemsSeen: 10000, TotalPages: 150}
+	want := "civogo: pagination cap exceeded for ips (saw 100 pages / 10000 items; server reports 150 total pages; max 100 pages / 10000 items)"
+	if err.Error() != want {
+		t.Errorf("got %q, want %q", err.Error(), want)
+	}
+}

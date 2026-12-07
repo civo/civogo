@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"net/url"
 	"reflect"
 	"testing"
 )
@@ -188,4 +189,134 @@ func TestUnAssignIP(t *testing.T) {
 	if !reflect.DeepEqual(got, expected) {
 		t.Errorf("Expected %+v, got %+v", expected, got)
 	}
+}
+
+const netIPJSON = `{"id":"ip-1","name":"web-ip","ip":"74.220.1.1","assigned_to":{"id":"inst-1","type":"instance","name":"web"}}`
+
+var netIP = IP{
+	ID:         "ip-1",
+	Name:       "web-ip",
+	IP:         "74.220.1.1",
+	AssignedTo: AssignedTo{ID: "inst-1", Type: "instance", Name: "web"},
+}
+
+// netPageQuery is the query ListIPs and ListVPCIPs send for a page.
+func netPageQuery(page string) url.Values {
+	return url.Values{"page": {page}, "per_page": {"100"}}
+}
+
+const netFindIPsJSON = `{"page":1,"per_page":100,"pages":1,"items":[
+	{"id":"net-aaa111","name":"web-frontend","ip":"74.220.1.10"},
+	{"id":"net-bbb222","name":"web","ip":"74.220.1.20"},
+	{"id":"net-ccc333","name":"db","ip":"74.220.2.30"},
+	{"id":"net-ddd444","name":"web-backend","ip":"74.220.1.40"}
+]}`
+
+var netFindIPCases = append([]netFindCase{
+	{search: "74.220.2.30", wantID: "net-ccc333"},
+	{search: "220.2.", wantID: "net-ccc333"},
+	{search: "74.220.1.", wantErr: MultipleMatchesError},
+}, netFindByIDOrName...)
+
+func TestIPRequests(t *testing.T) {
+	ip := netIP
+	runNetCases(t, []netCase{
+		{
+			name:  "ListIPs",
+			calls: []apiCall{{Method: "GET", Path: "/v2/ips", Query: netPageQuery("1"), Response: `{"page":1,"per_page":100,"pages":1,"items":[` + netIPJSON + `]}`}},
+			run:   func(c *Client) (any, error) { return c.ListIPs() },
+			want:  &PaginatedIPs{Page: 1, PerPage: 1, Pages: 1, Items: []IP{ip}},
+		},
+		{
+			name: "ListIPs across pages",
+			calls: []apiCall{
+				{Method: "GET", Path: "/v2/ips", Query: netPageQuery("1"), Response: `{"page":1,"per_page":100,"pages":2,"items":[` + netIPJSON + `]}`},
+				{Method: "GET", Path: "/v2/ips", Query: netPageQuery("2"), Response: `{"page":2,"per_page":100,"pages":2,"items":[{"id":"ip-2","ip":"74.220.1.2"}]}`},
+			},
+			run:  func(c *Client) (any, error) { return c.ListIPs() },
+			want: &PaginatedIPs{Page: 1, PerPage: 2, Pages: 1, Items: []IP{ip, {ID: "ip-2", IP: "74.220.1.2"}}},
+		},
+		{
+			name:  "GetIP",
+			calls: []apiCall{{Method: "GET", Path: "/v2/ips/ip-1", Response: netIPJSON}},
+			run:   func(c *Client) (any, error) { return c.GetIP("ip-1") },
+			want:  &ip,
+		},
+		{
+			name:  "FindIP",
+			calls: []apiCall{{Method: "GET", Path: "/v2/ips", Query: netPageQuery("1"), Response: `{"page":1,"per_page":100,"pages":1,"items":[` + netIPJSON + `]}`}},
+			run:   func(c *Client) (any, error) { return c.FindIP("74.220.1.1") },
+			want:  &ip,
+		},
+		{
+			name:  "NewIP",
+			calls: []apiCall{{Method: "POST", Path: "/v2/ips", Body: `{"name":"web-ip","region":"TEST"}`, Response: netIPJSON}},
+			run:   func(c *Client) (any, error) { return c.NewIP(&CreateIPRequest{Name: "web-ip", Region: "TEST"}) },
+			want:  &ip,
+		},
+		{
+			name:  "UpdateIP",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/ips/ip-1", Body: `{"name":"web-ip","region":"TEST"}`, Response: netIPJSON}},
+			run: func(c *Client) (any, error) {
+				return c.UpdateIP("ip-1", &UpdateIPRequest{Name: "web-ip", Region: "TEST"})
+			},
+			want: &ip,
+		},
+		{
+			name: "AssignIP",
+			calls: []apiCall{{
+				Method:   "POST",
+				Path:     "/v2/ips/ip-1/actions",
+				Body:     `{"action":"assign","assign_to_id":"inst-1","assign_to_type":"instance","region":"TEST"}`,
+				Response: `{"result":"success"}`,
+			}},
+			run:  func(c *Client) (any, error) { return c.AssignIP("ip-1", "inst-1", "instance", "TEST") },
+			want: netSuccess,
+		},
+		{
+			name: "UnassignIP",
+			calls: []apiCall{{
+				Method:   "POST",
+				Path:     "/v2/ips/ip-1/actions",
+				Body:     `{"action":"unassign","assign_to_id":"","assign_to_type":"","region":"TEST"}`,
+				Response: `{"result":"success"}`,
+			}},
+			run:  func(c *Client) (any, error) { return c.UnassignIP("ip-1", "TEST") },
+			want: netSuccess,
+		},
+		{
+			name:  "DeleteIP",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/ips/ip-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteIP("ip-1") },
+			want:  netSuccess,
+		},
+	})
+}
+
+func TestAssignIPRequiresResource(t *testing.T) {
+	tests := []struct {
+		name, resourceID, resourceType string
+	}{
+		{name: "no resource ID", resourceType: "instance"},
+		{name: "no resource type", resourceID: "inst-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t)
+			if _, err := client.AssignIP("ip-1", tt.resourceID, tt.resourceType, "TEST"); err == nil {
+				t.Error("got nil error")
+			}
+		})
+	}
+}
+
+func TestFindIPMatching(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/ips", Query: netPageQuery("1"), Response: netFindIPsJSON}
+	runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+		ip, err := c.FindIP(search)
+		if err != nil {
+			return "", err
+		}
+		return ip.ID, nil
+	}, netFindIPCases)
 }

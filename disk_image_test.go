@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"net/url"
 	"reflect"
 	"testing"
 	"time"
@@ -192,4 +193,200 @@ func TestGetDiskImageByName(t *testing.T) {
 	if got.ID != "329d473e-f110-4852-b2fa-fe65aa6bff4a" {
 		t.Errorf("Expected %s, got %s", "329d473e-f110-4852-b2fa-fe65aa6bff4a", got.ID)
 	}
+}
+
+const netDiskImageJSON = `{
+	"id": "img-1",
+	"name": "ubuntu-noble",
+	"version": "24.04",
+	"state": "available",
+	"initial_user": "ubuntu",
+	"distribution": "ubuntu",
+	"os": "linux",
+	"description": "Ubuntu 24.04",
+	"label": "noble",
+	"disk_image_url": "https://images.example.com/noble.qcow2",
+	"disk_image_size_bytes": 1073741824,
+	"logo_url": "https://images.example.com/ubuntu.svg",
+	"created_at": "2024-01-02T03:04:05Z",
+	"created_by": "user-1",
+	"distribution_default": true
+}`
+
+var netDiskImage = DiskImage{
+	ID:                  "img-1",
+	Name:                "ubuntu-noble",
+	Version:             "24.04",
+	State:               "available",
+	InitialUser:         "ubuntu",
+	Distribution:        "ubuntu",
+	OS:                  "linux",
+	Description:         "Ubuntu 24.04",
+	Label:               "noble",
+	DiskImageURL:        "https://images.example.com/noble.qcow2",
+	DiskImageSizeBytes:  1073741824,
+	LogoURL:             "https://images.example.com/ubuntu.svg",
+	CreatedAt:           time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
+	CreatedBy:           "user-1",
+	DistributionDefault: true,
+}
+
+// netDiskImagesJSON lists netDiskImageJSON among cluster images the client
+// filters out.
+const netDiskImagesJSON = `[
+	{"id":"img-k3s","name":"k3s-1.30"},
+	` + netDiskImageJSON + `,
+	{"id":"img-talos","name":"talos-v1.7"}
+]`
+
+const netFindDiskImagesJSON = `[
+	{"id":"net-aaa111","name":"web-frontend"},
+	{"id":"net-bbb222","name":"web"},
+	{"id":"net-ccc333","name":"db"},
+	{"id":"net-ddd444","name":"web-backend"},
+	{"id":"net-eee555","name":"web-k3s"}
+]`
+
+func TestDiskImageRequests(t *testing.T) {
+	image := netDiskImage
+	runNetCases(t, []netCase{
+		{
+			name:  "ListDiskImages",
+			calls: []apiCall{{Method: "GET", Path: "/v2/disk_images", Response: netDiskImagesJSON}},
+			run:   func(c *Client) (any, error) { return c.ListDiskImages() },
+			want:  []DiskImage{image},
+		},
+		{
+			name:  "ListDiskImages without custom images",
+			calls: []apiCall{{Method: "GET", Path: "/v2/disk_images", Response: netDiskImagesJSON}},
+			run:   func(c *Client) (any, error) { return c.ListDiskImages(false) },
+			want:  []DiskImage{image},
+		},
+		{
+			name:  "ListDiskImages with custom images",
+			calls: []apiCall{{Method: "GET", Path: "/v2/disk_images", Query: url.Values{"type": {"custom"}}, Response: netDiskImagesJSON}},
+			run:   func(c *Client) (any, error) { return c.ListDiskImages(true) },
+			want:  []DiskImage{image},
+		},
+		{
+			name:  "GetDiskImage",
+			calls: []apiCall{{Method: "GET", Path: "/v2/disk_images/img-1", Response: netDiskImageJSON}},
+			run:   func(c *Client) (any, error) { return c.GetDiskImage("img-1") },
+			want:  &image,
+		},
+		{
+			name:  "FindDiskImage",
+			calls: []apiCall{{Method: "GET", Path: "/v2/disk_images", Response: netDiskImagesJSON}},
+			run:   func(c *Client) (any, error) { return c.FindDiskImage("noble") },
+			want:  &image,
+		},
+		{
+			name:  "GetDiskImageByName",
+			calls: []apiCall{{Method: "GET", Path: "/v2/disk_images", Response: netDiskImagesJSON}},
+			run:   func(c *Client) (any, error) { return c.GetDiskImageByName("ubuntu-noble") },
+			want:  &image,
+		},
+		{
+			name: "CreateDiskImage",
+			calls: []apiCall{{
+				Method: "POST",
+				Path:   "/v2/disk_images",
+				Body: `{
+					"name": "custom-noble",
+					"distribution": "ubuntu",
+					"version": "24.04",
+					"source": "upload",
+					"os": "linux",
+					"initial_user": "ubuntu",
+					"region": "TEST",
+					"image_sha256": "sha",
+					"image_md5": "md5",
+					"logo_base64": "PHN2Zy8+",
+					"image_size_bytes": 1073741824
+				}`,
+				Response: `{
+					"id": "img-2",
+					"name": "custom-noble",
+					"distribution": "ubuntu",
+					"version": "24.04",
+					"os": "linux",
+					"region": "TEST",
+					"status": "pending",
+					"initial_user": "ubuntu",
+					"disk_image_url": "https://upload.example.com/img-2",
+					"disk_image_size_bytes": 1073741824,
+					"logo_url": "https://images.example.com/img-2.svg",
+					"image_size": 1073741824,
+					"created_at": "2024-01-02T03:04:05Z",
+					"created_by": "user-1",
+					"distribution_default": false
+				}`,
+			}},
+			run: func(c *Client) (any, error) {
+				return c.CreateDiskImage(&CreateDiskImageParams{
+					Name:           "custom-noble",
+					Distribution:   "ubuntu",
+					Version:        "24.04",
+					Source:         "upload",
+					OS:             "linux",
+					InitialUser:    "ubuntu",
+					Region:         "TEST",
+					ImageSHA256:    "sha",
+					ImageMD5:       "md5",
+					LogoBase64:     "PHN2Zy8+",
+					ImageSizeBytes: 1073741824,
+				})
+			},
+			want: &CreateDiskImageResponse{
+				ID:                 "img-2",
+				Name:               "custom-noble",
+				Distribution:       "ubuntu",
+				Version:            "24.04",
+				OS:                 "linux",
+				Region:             "TEST",
+				Status:             "pending",
+				InitialUser:        "ubuntu",
+				DiskImageURL:       "https://upload.example.com/img-2",
+				DiskImageSizeBytes: 1073741824,
+				LogoURL:            "https://images.example.com/img-2.svg",
+				ImageSize:          1073741824,
+				CreatedAt:          time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
+				CreatedBy:          "user-1",
+			},
+		},
+		{
+			name:        "DeleteDiskImage",
+			calls:       []apiCall{{Method: "DELETE", Path: "/v2/disk_images/img-2"}},
+			run:         func(c *Client) (any, error) { return nil, c.DeleteDiskImage("img-2") },
+			ignoresBody: true,
+		},
+	})
+}
+
+func TestGetDiskImageByNameNotFound(t *testing.T) {
+	tests := []struct {
+		name, search string
+	}{
+		{name: "partial name", search: "ubuntu"},
+		{name: "filtered cluster image", search: "k3s-1.30"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/disk_images", Response: netDiskImagesJSON})
+			if _, err := client.GetDiskImageByName(tt.search); err == nil {
+				t.Error("got nil error")
+			}
+		})
+	}
+}
+
+func TestFindDiskImageMatching(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/disk_images", Response: netFindDiskImagesJSON}
+	runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+		d, err := c.FindDiskImage(search)
+		if err != nil {
+			return "", err
+		}
+		return d.ID, nil
+	}, append(netFindByIDOrName, netFindCase{search: "eee", wantErr: ZeroMatchesError}))
 }

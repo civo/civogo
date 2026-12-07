@@ -3,6 +3,7 @@ package civogo
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -597,4 +598,415 @@ func TestGetDatabaseV3alpha1VersionUpgradeFields(t *testing.T) {
 		u.StartedAt == nil || !u.StartedAt.Equal(started) || u.FinishedAt != nil {
 		t.Errorf("unexpected version upgrade %+v", u)
 	}
+}
+
+func TestListDatabasesV3alpha1Paginates(t *testing.T) {
+	client := newTestClient(t,
+		apiCall{Method: "GET", Path: "/v3alpha1/databases", Query: pagedListQuery(1), Response: `{"databases":[{"id":"db-1","name":"first"}],"pageInfo":{"page":1,"totalPages":2,"perPage":100}}`},
+		// A page without pageInfo counts as the last one.
+		apiCall{Method: "GET", Path: "/v3alpha1/databases", Query: pagedListQuery(2), Response: `{"databases":[{"id":"db-2","name":"second"}]}`},
+	)
+	got, err := client.ListDatabasesV3alpha1()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &PaginatedDatabases{Page: 1, Pages: 1, PerPage: 2, Items: []Database{{ID: "db-1", Name: "first"}, {ID: "db-2", Name: "second"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestListDatabaseBackupsV3alpha1Paginates(t *testing.T) {
+	client := newTestClient(t,
+		apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1/backups", Query: pagedListQuery(1), Response: `{"backups":[{"id":"b-1","state":"DATABASE_BACKUP_STATE_READY"}],"pageInfo":{"page":1,"totalPages":2}}`},
+		apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1/backups", Query: pagedListQuery(2), Response: `{"backups":[{"id":"b-2","state":"DATABASE_BACKUP_STATE_RUNNING"}]}`},
+	)
+	got, err := client.ListDatabaseBackupsV3alpha1("db-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &PaginatedDatabaseBackup{Page: 1, Pages: 1, PerPage: 2, Items: []DatabaseBackup{{ID: "b-1", Status: "Ready"}, {ID: "b-2", Status: "Running"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestDatabaseV3alpha1Requests(t *testing.T) {
+	targetTime := time.Date(2026, 10, 21, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		call apiCall
+		run  func(*Client) (*Database, error)
+	}{
+		{
+			name: "get",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1"},
+			run:  func(c *Client) (*Database, error) { return c.GetDatabaseV3alpha1("db-1") },
+		},
+		{
+			name: "fork with every option",
+			call: apiCall{
+				Method: "POST",
+				Path:   "/v3alpha1/databases",
+				Body: `{"name":"fork","size":"g3.db.small","nodes":2,"source_database_id":"db-0","source_backup":"b-1","source_target_time":"2026-10-21T10:00:00Z",
+					"software":"PostgreSQL","software_version":"17","network_id":"net-1","firewall_id":"fw-1","firewall_rules":"5432","storage_gb":80,
+					"extensions":["postgis"],"region":"fra1"}`,
+			},
+			run: func(c *Client) (*Database, error) {
+				return c.ForkDatabase(&ForkDatabaseRequest{
+					Name: "fork", Size: "g3.db.small", Nodes: 2, SourceDatabaseID: "db-0", SourceBackup: "b-1", SourceTargetTime: &targetTime,
+					Software: "PostgreSQL", SoftwareVersion: "17", NetworkID: "net-1", FirewallID: "fw-1", FirewallRules: "5432",
+					StorageGB: intPtr(80), Extensions: []string{"postgis"}, Region: "FRA1",
+				})
+			},
+		},
+		{
+			name: "fork in the client region",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases", Body: `{"name":"fork","size":"g3.db.small","nodes":1,"source_database_id":"db-0","region":"test"}`},
+			run: func(c *Client) (*Database, error) {
+				return c.ForkDatabase(&ForkDatabaseRequest{Name: "fork", Size: "g3.db.small", Nodes: 1, SourceDatabaseID: "db-0"})
+			},
+		},
+		{
+			name: "restore to a point in time",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases/db-1/restore", Body: `{"name":"restored","target_time":"2026-10-21T10:00:00Z","region":"test"}`},
+			run: func(c *Client) (*Database, error) {
+				return c.RestoreDatabaseToPointInTime("db-1", &RestoreDatabaseToPointInTimeRequest{Name: "restored", TargetTime: targetTime})
+			},
+		},
+		{
+			name: "update every field",
+			call: apiCall{
+				Method: "PATCH",
+				Path:   "/v3alpha1/databases/db-1",
+				Body: `{"name":"renamed","nodes":3,"firewall_id":"fw-2","storage_gb":120,"extensions":["pg_cron"],"update_extensions":true,
+					"database_parameters":{"max_connections":"200"},"update_database_parameters":true,"region":"lon1"}`,
+			},
+			run: func(c *Client) (*Database, error) {
+				name, firewall, update := "renamed", "fw-2", true
+				return c.UpdateDatabaseV3alpha1("db-1", &UpdateDatabaseV3alpha1Request{
+					Name: &name, Nodes: intPtr(3), FirewallID: &firewall, StorageGB: intPtr(120),
+					Extensions: []string{"pg_cron"}, UpdateExtensions: &update,
+					DatabaseParameters: map[string]string{"max_connections": "200"}, UpdateDatabaseParameters: &update,
+					Region: "LON1",
+				})
+			},
+		},
+		{
+			name: "resize storage",
+			call: apiCall{Method: "PATCH", Path: "/v3alpha1/databases/db-1", Body: `{"storage_gb":120,"region":"test"}`},
+			run:  func(c *Client) (*Database, error) { return c.ResizeDatabaseStorage("db-1", 120) },
+		},
+		{
+			name: "replace extensions",
+			call: apiCall{Method: "PATCH", Path: "/v3alpha1/databases/db-1", Body: `{"extensions":["pg_cron","postgis"],"update_extensions":true,"region":"test"}`},
+			run: func(c *Client) (*Database, error) {
+				return c.UpdateDatabaseExtensions("db-1", []string{"pg_cron", "postgis"})
+			},
+		},
+		{
+			name: "reset parameters",
+			call: apiCall{Method: "PATCH", Path: "/v3alpha1/databases/db-1", Body: `{"update_database_parameters":true,"region":"test"}`},
+			run:  func(c *Client) (*Database, error) { return c.UpdateDatabaseParameters("db-1", nil) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			call := tt.call
+			call.Response = `{"database":{"id":"db-1","name":"orders","status":"Ready"}}`
+			got, err := tt.run(newTestClient(t, call))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := &Database{ID: "db-1", Name: "orders", Status: "Ready"}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestDatabaseBackupV3alpha1Requests(t *testing.T) {
+	tests := []struct {
+		name string
+		call apiCall
+		run  func(*Client) (*DatabaseBackup, error)
+	}{
+		{
+			name: "get",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1/backups/scheduled"},
+			run:  func(c *Client) (*DatabaseBackup, error) { return c.GetDatabaseBackupV3alpha1("db-1", "scheduled") },
+		},
+		{
+			name: "create in the client region",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases/db-1/backups", Body: `{"name":"nightly","schedule":"0 0 * * *","type":"scheduled","region":"test"}`},
+			run: func(c *Client) (*DatabaseBackup, error) {
+				return c.CreateDatabaseBackupV3alpha1("db-1", &DatabaseBackupCreateRequest{Name: "nightly", Schedule: "0 0 * * *", Type: "scheduled"})
+			},
+		},
+		{
+			name: "update name and schedule",
+			call: apiCall{Method: "PATCH", Path: "/v3alpha1/databases/db-1/backups", Body: `{"name":"nightly","schedule":"0 0 * * *","region":"test"}`},
+			run: func(c *Client) (*DatabaseBackup, error) {
+				name, schedule := "nightly", "0 0 * * *"
+				return c.UpdateDatabaseBackupV3alpha1("db-1", &UpdateDatabaseBackupV3alpha1Request{Name: &name, Schedule: &schedule})
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			call := tt.call
+			call.Response = `{"backup":{"id":"scheduled","name":"nightly","schedule":"0 0 * * *","state":"DATABASE_BACKUP_STATE_READY","isScheduled":true}}`
+			got, err := tt.run(newTestClient(t, call))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := &DatabaseBackup{ID: "scheduled", Name: "nightly", Schedule: "0 0 * * *", Status: "Ready", IsScheduled: true}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestDeleteDatabaseBackupV3alpha1(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "DELETE", Path: "/v3alpha1/databases/db-1/backups/b-1"})
+	if err := client.DeleteDatabaseBackupV3alpha1("db-1", "b-1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetDatabaseBackupV3alpha1NotFound(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "GET",
+		Path:     "/v3alpha1/databases/db-1/backups/b-9",
+		Status:   404,
+		Response: `{"error":{"code":404,"status":"NOT_FOUND","message":"backup not found","details":[{"reason":"BACKUP_NOT_FOUND"}]}}`,
+	})
+	if _, err := client.GetDatabaseBackupV3alpha1("db-1", "b-9"); !errors.Is(err, DBaaSBackupNotFoundError) {
+		t.Errorf("got error %v, want %v", err, DBaaSBackupNotFoundError)
+	}
+}
+
+func TestV3alpha1RequestsRejectedBeforeSending(t *testing.T) {
+	targetTime := time.Date(2026, 10, 21, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		run  func(*Client) error
+	}{
+		{"fork without a request", func(c *Client) error { _, err := c.ForkDatabase(nil); return err }},
+		{"fork without a source", func(c *Client) error {
+			_, err := c.ForkDatabase(&ForkDatabaseRequest{Name: "x", Size: "s", Nodes: 1})
+			return err
+		}},
+		{"fork without a name", func(c *Client) error {
+			_, err := c.ForkDatabase(&ForkDatabaseRequest{Size: "s", Nodes: 1, SourceDatabaseID: "db-0"})
+			return err
+		}},
+		{"fork without a size", func(c *Client) error {
+			_, err := c.ForkDatabase(&ForkDatabaseRequest{Name: "x", Nodes: 1, SourceDatabaseID: "db-0"})
+			return err
+		}},
+		{"fork without nodes", func(c *Client) error {
+			_, err := c.ForkDatabase(&ForkDatabaseRequest{Name: "x", Size: "s", SourceDatabaseID: "db-0"})
+			return err
+		}},
+		{"restore without a request", func(c *Client) error { _, err := c.RestoreDatabaseToPointInTime("db-1", nil); return err }},
+		{"restore without a target time", func(c *Client) error {
+			_, err := c.RestoreDatabaseToPointInTime("db-1", &RestoreDatabaseToPointInTimeRequest{Name: "x"})
+			return err
+		}},
+		{"restore without a name", func(c *Client) error {
+			_, err := c.RestoreDatabaseToPointInTime("db-1", &RestoreDatabaseToPointInTimeRequest{TargetTime: targetTime})
+			return err
+		}},
+		{"update without a request", func(c *Client) error { _, err := c.UpdateDatabaseV3alpha1("db-1", nil); return err }},
+		{"backup without a request", func(c *Client) error { _, err := c.CreateDatabaseBackupV3alpha1("db-1", nil); return err }},
+		{"backup update without a request", func(c *Client) error { _, err := c.UpdateDatabaseBackupV3alpha1("db-1", nil); return err }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The client fails the test on any request.
+			if err := tt.run(newTestClient(t)); err == nil {
+				t.Error("got no error")
+			}
+		})
+	}
+}
+
+func TestV3alpha1ResponsesWithoutPayload(t *testing.T) {
+	t.Run("database", func(t *testing.T) {
+		client := newTestClient(t, apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1", Response: `{}`})
+		if got, err := client.GetDatabaseV3alpha1("db-1"); err == nil {
+			t.Errorf("got %+v and no error for a response without a database", got)
+		}
+	})
+	t.Run("backup", func(t *testing.T) {
+		client := newTestClient(t, apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1/backups/b-1", Response: `{}`})
+		if got, err := client.GetDatabaseBackupV3alpha1("db-1", "b-1"); err == nil {
+			t.Errorf("got %+v and no error for a response without a backup", got)
+		}
+	})
+}
+
+func TestUpgradeDatabaseWithoutRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "POST",
+		Path:     "/v3alpha1/databases/db-1/upgrade",
+		Body:     `{"region":"test"}`,
+		Response: `{"fromVersion":"2.7.0","toVersion":"2.9.0","started":true}`,
+	})
+	got, err := client.UpgradeDatabase("db-1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &DatabaseUpgrade{FromVersion: "2.7.0", ToVersion: "2.9.0", Started: true, Databases: []DatabaseUpgradeTarget{}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestUpgradeDatabaseVersionWithoutRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{
+		Method:   "POST",
+		Path:     "/v3alpha1/databases/db-1/upgrade-version",
+		Body:     `{"target_version":"","region":"test"}`,
+		Response: `{"fromVersion":"17","toVersion":"18","started":true,"backupName":"pre-upgrade"}`,
+	})
+	got, err := client.UpgradeDatabaseVersion("db-1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &UpgradeDatabaseVersionResponse{FromVersion: "17", ToVersion: "18", Started: true, BackupName: "pre-upgrade", Checks: []DatabaseVersionUpgradeCheck{}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestListDatabaseVersionsForNetworkQuery(t *testing.T) {
+	tests := []struct {
+		name      string
+		networkID string
+		query     url.Values
+	}{
+		{name: "region offering", networkID: ""},
+		{name: "network", networkID: "net 1&x", query: url.Values{"network_id": {"net 1&x"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := newTestClient(t, apiCall{
+				Method:   "GET",
+				Path:     "/v3alpha1/databases/versions",
+				Query:    tt.query,
+				Response: `{"versions":{"MySQL":{"versions":[{"softwareVersion":"8.0","default":true}]}}}`,
+			})
+			got, err := client.ListDatabaseVersionsForNetwork(tt.networkID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string][]SupportedSoftwareVersion{"MySQL": {{SoftwareVersion: "8.0", Default: true}}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestDatabaseV3alpha1Failures(t *testing.T) {
+	assertCallFailures(t, internalErrorV3alpha1Body, InternalServerError, []failingCall{
+		{
+			name: "ListDatabasesV3alpha1",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases", Query: pagedListQuery(1)},
+			run:  func(c *Client) error { _, err := c.ListDatabasesV3alpha1(); return err },
+		},
+		{
+			name: "GetDatabaseV3alpha1",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1"},
+			run:  func(c *Client) error { _, err := c.GetDatabaseV3alpha1("db-1"); return err },
+		},
+		{
+			name: "ForkDatabase",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases", Body: `{"name":"fork","size":"s","nodes":1,"source_database_id":"db-0","region":"test"}`},
+			run: func(c *Client) error {
+				_, err := c.ForkDatabase(&ForkDatabaseRequest{Name: "fork", Size: "s", Nodes: 1, SourceDatabaseID: "db-0"})
+				return err
+			},
+		},
+		{
+			name: "RestoreDatabaseToPointInTime",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases/db-1/restore", Body: `{"name":"x","target_time":"2026-10-21T10:00:00Z","region":"test"}`},
+			run: func(c *Client) error {
+				_, err := c.RestoreDatabaseToPointInTime("db-1", &RestoreDatabaseToPointInTimeRequest{Name: "x", TargetTime: time.Date(2026, 10, 21, 10, 0, 0, 0, time.UTC)})
+				return err
+			},
+		},
+		{
+			name: "UpdateDatabaseV3alpha1",
+			call: apiCall{Method: "PATCH", Path: "/v3alpha1/databases/db-1", Body: `{"region":"test"}`},
+			run: func(c *Client) error {
+				_, err := c.UpdateDatabaseV3alpha1("db-1", &UpdateDatabaseV3alpha1Request{})
+				return err
+			},
+		},
+		{
+			name: "ListDatabaseExtensions",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/extensions"},
+			run:  func(c *Client) error { _, err := c.ListDatabaseExtensions(); return err },
+		},
+		{
+			name: "ListDatabaseBackupDestinationRegions",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/backup-destination-regions"},
+			run:  func(c *Client) error { _, err := c.ListDatabaseBackupDestinationRegions(); return err },
+		},
+		{
+			name: "ListDatabaseBackupsV3alpha1",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1/backups", Query: pagedListQuery(1)},
+			run:  func(c *Client) error { _, err := c.ListDatabaseBackupsV3alpha1("db-1"); return err },
+		},
+		{
+			name: "GetDatabaseBackupV3alpha1",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/db-1/backups/b-1"},
+			run:  func(c *Client) error { _, err := c.GetDatabaseBackupV3alpha1("db-1", "b-1"); return err },
+		},
+		{
+			name: "CreateDatabaseBackupV3alpha1",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases/db-1/backups", Body: `{"name":"x","schedule":"","type":"manual","region":"test"}`},
+			run: func(c *Client) error {
+				_, err := c.CreateDatabaseBackupV3alpha1("db-1", &DatabaseBackupCreateRequest{Name: "x", Type: "manual"})
+				return err
+			},
+		},
+		{
+			name: "UpdateDatabaseBackupV3alpha1",
+			call: apiCall{Method: "PATCH", Path: "/v3alpha1/databases/db-1/backups", Body: `{"region":"test"}`},
+			run: func(c *Client) error {
+				_, err := c.UpdateDatabaseBackupV3alpha1("db-1", &UpdateDatabaseBackupV3alpha1Request{})
+				return err
+			},
+		},
+		{
+			name:        "DeleteDatabaseBackupV3alpha1",
+			call:        apiCall{Method: "DELETE", Path: "/v3alpha1/databases/db-1/backups/b-1"},
+			run:         func(c *Client) error { return c.DeleteDatabaseBackupV3alpha1("db-1", "b-1") },
+			ignoresBody: true,
+		},
+		{
+			name: "UpgradeDatabase",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases/db-1/upgrade", Body: `{"region":"test"}`},
+			run:  func(c *Client) error { _, err := c.UpgradeDatabase("db-1", nil); return err },
+		},
+		{
+			name: "UpgradeDatabaseVersion",
+			call: apiCall{Method: "POST", Path: "/v3alpha1/databases/db-1/upgrade-version", Body: `{"target_version":"18","region":"test"}`},
+			run: func(c *Client) error {
+				_, err := c.UpgradeDatabaseVersion("db-1", &UpgradeDatabaseVersionRequest{TargetVersion: "18"})
+				return err
+			},
+		},
+		{
+			name: "ListDatabaseVersionsForNetwork",
+			call: apiCall{Method: "GET", Path: "/v3alpha1/databases/versions"},
+			run:  func(c *Client) error { _, err := c.ListDatabaseVersionsForNetwork(""); return err },
+		},
+	})
 }

@@ -173,3 +173,114 @@ func TestRestoreResourceSnapshot(t *testing.T) {
 		t.Errorf("Expected Instance.FromSnapshot '12345', got %s", got.Instance.FromSnapshot)
 	}
 }
+
+const netResourceSnapshotJSON = `{
+	"id": "rs-1",
+	"name": "nightly",
+	"description": "before upgrade",
+	"resource_type": "instance",
+	"created_at": "2024-01-02T03:04:05Z",
+	"instance": {
+		"id": "snap-1",
+		"name": "nightly",
+		"description": "before upgrade",
+		"included_volumes": ["vol-1"],
+		"status": {"state": "ready", "volumes": [{"id": "vol-1", "state": "ready"}]},
+		"created_at": "2024-01-02T03:04:05Z"
+	}
+}`
+
+func netResourceSnapshot() *ResourceSnapshot {
+	created := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+	info := &InstanceSnapshotInfo{
+		ID:              "snap-1",
+		Name:            "nightly",
+		Description:     "before upgrade",
+		IncludedVolumes: []string{"vol-1"},
+		CreatedAt:       created,
+	}
+	info.Status.State = "ready"
+	info.Status.Volumes = []VolumeStatus{{ID: "vol-1", State: "ready"}}
+	return &ResourceSnapshot{
+		ID:           "rs-1",
+		Name:         "nightly",
+		Description:  "before upgrade",
+		ResourceType: "instance",
+		CreatedAt:    created,
+		Instance:     info,
+	}
+}
+
+func TestResourceSnapshotRequests(t *testing.T) {
+	restore := &InstanceRestoreInfo{
+		ID:           "restore-1",
+		Name:         "restored",
+		Hostname:     "web-2",
+		Description:  "rollback",
+		FromSnapshot: "rs-1",
+		PrivateIPv4:  "10.0.0.5",
+		CreatedAt:    time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
+	}
+	restore.Status.State = "in_progress"
+
+	runNetCases(t, []netCase{
+		{
+			name:  "ListResourceSnapshots",
+			calls: []apiCall{{Method: "GET", Path: "/v2/resourcesnapshots", Response: "[" + netResourceSnapshotJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.ListResourceSnapshots() },
+			want:  []ResourceSnapshot{*netResourceSnapshot()},
+		},
+		{
+			name:  "GetResourceSnapshot",
+			calls: []apiCall{{Method: "GET", Path: "/v2/resourcesnapshots/rs-1", Response: netResourceSnapshotJSON}},
+			run:   func(c *Client) (any, error) { return c.GetResourceSnapshot("rs-1") },
+			want:  netResourceSnapshot(),
+		},
+		{
+			name:  "UpdateResourceSnapshot",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/resourcesnapshots/rs-1", Body: `{"name":"nightly","description":"before upgrade"}`, Response: netResourceSnapshotJSON}},
+			run: func(c *Client) (any, error) {
+				return c.UpdateResourceSnapshot("rs-1", &UpdateResourceSnapshotRequest{Name: "nightly", Description: "before upgrade"})
+			},
+			want: netResourceSnapshot(),
+		},
+		{
+			name:  "DeleteResourceSnapshot",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/resourcesnapshots/rs-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteResourceSnapshot("rs-1") },
+			want:  netSuccess,
+		},
+		{
+			name: "RestoreResourceSnapshot",
+			calls: []apiCall{{
+				Method: "POST",
+				Path:   "/v2/resourcesnapshots/rs-1/restore",
+				Body:   `{"instance":{"description":"rollback","hostname":"web-2","private_ipv4":"10.0.0.5","include_volumes":true}}`,
+				Response: `{
+					"resource_type": "instance",
+					"instance": {
+						"id": "restore-1",
+						"name": "restored",
+						"hostname": "web-2",
+						"description": "rollback",
+						"from_snapshot": "rs-1",
+						"private_ipv4": "10.0.0.5",
+						"overwrite_existing": false,
+						"status": {"state": "in_progress"},
+						"created_at": "2024-01-02T03:04:05Z",
+						"completed_at": null
+					}
+				}`,
+			}},
+			run: func(c *Client) (any, error) {
+				return c.RestoreResourceSnapshot("rs-1", &RestoreResourceSnapshotRequest{Instance: &RestoreInstanceSnapshotRequest{
+					Description:    "rollback",
+					Hostname:       "web-2",
+					PrivateIPv4:    "10.0.0.5",
+					IncludeVolumes: true,
+				}})
+			},
+			want: &ResourceSnapshotRestore{ResourceType: "instance", Instance: restore},
+		},
+	})
+}

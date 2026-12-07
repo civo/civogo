@@ -3,6 +3,7 @@ package civogo
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestNewSSHKey(t *testing.T) {
@@ -73,4 +74,90 @@ func TestFindSSHKey(t *testing.T) {
 	if err.Error() != "ZeroMatchesError: unable to find missing, zero matches" {
 		t.Errorf("Expected %s, got %s", "unable to find missing, zero matches", err.Error())
 	}
+}
+
+const netSSHKeyJSON = `{"id":"key-1","name":"laptop","fingerprint":"SHA256:abc","public_key":"ssh-ed25519 AAAA","created_at":"2024-01-02T03:04:05Z"}`
+
+var netSSHKey = SSHKey{
+	ID:          "key-1",
+	Name:        "laptop",
+	Fingerprint: "SHA256:abc",
+	PublicKey:   "ssh-ed25519 AAAA",
+	CreatedAt:   time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
+}
+
+const netFindSSHKeysJSON = `[
+	{"id":"net-aaa111","name":"web-frontend"},
+	{"id":"net-bbb222","name":"web"},
+	{"id":"net-ccc333","name":"db"},
+	{"id":"net-ddd444","name":"web-backend"}
+]`
+
+func TestSSHKeyRequests(t *testing.T) {
+	key := netSSHKey
+	runNetCases(t, []netCase{
+		{
+			name:  "NewSSHKey",
+			calls: []apiCall{{Method: "POST", Path: "/v2/sshkeys", Body: `{"name":"laptop","public_key":"ssh-ed25519 AAAA"}`, Response: `{"id":"key-1","result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.NewSSHKey("laptop", "ssh-ed25519 AAAA") },
+			want:  &SimpleResponse{ID: "key-1", Result: "success"},
+		},
+		{
+			name:  "UpdateSSHKey",
+			calls: []apiCall{{Method: "PUT", Path: "/v2/sshkeys/key-1", Body: `{"name":"laptop"}`, Response: netSSHKeyJSON}},
+			run:   func(c *Client) (any, error) { return c.UpdateSSHKey("laptop", "key-1") },
+			want:  &key,
+		},
+		{
+			name:  "FindSSHKey",
+			calls: []apiCall{{Method: "GET", Path: "/v2/sshkeys", Response: "[" + netSSHKeyJSON + "]"}},
+			run:   func(c *Client) (any, error) { return c.FindSSHKey("lap") },
+			want:  &key,
+		},
+		{
+			name:  "DeleteSSHKey",
+			calls: []apiCall{{Method: "DELETE", Path: "/v2/sshkeys/key-1", Response: `{"result":"success"}`}},
+			run:   func(c *Client) (any, error) { return c.DeleteSSHKey("key-1") },
+			want:  netSuccess,
+		},
+	})
+}
+
+func TestListSSHKeysRequest(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/sshkeys", Response: "[" + netSSHKeyJSON + "]"})
+	got, err := client.ListSSHKeys()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := []SSHKey{netSSHKey}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestListSSHKeysErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		call apiCall
+	}{
+		{name: "api error", call: apiCall{Method: "GET", Path: "/v2/sshkeys", Status: 500, Response: `{"status":500}`}},
+		{name: "malformed response", call: apiCall{Method: "GET", Path: "/v2/sshkeys", Response: `{`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := newTestClient(t, tt.call).ListSSHKeys(); err == nil {
+				t.Error("got nil error")
+			}
+		})
+	}
+}
+
+func TestFindSSHKeyMatching(t *testing.T) {
+	list := apiCall{Method: "GET", Path: "/v2/sshkeys", Response: netFindSSHKeysJSON}
+	runNetFindCases(t, list, func(c *Client, search string) (string, error) {
+		k, err := c.FindSSHKey(search)
+		if err != nil {
+			return "", err
+		}
+		return k.ID, nil
+	}, netFindByIDOrName)
 }
