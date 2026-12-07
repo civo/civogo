@@ -91,7 +91,7 @@ func (c *Client) FindWebhook(search string) (*Webhook, error) {
 
 // UpdateWebhook updates a webhook
 func (c *Client) UpdateWebhook(id string, r *WebhookConfig) (*Webhook, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/webhooks/%s", id), r)
+	body, err := c.SendPutRequest(pathf("/v2/webhooks/%s", id), r)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -106,7 +106,7 @@ func (c *Client) UpdateWebhook(id string, r *WebhookConfig) (*Webhook, error) {
 
 // DeleteWebhook deletes a webhook
 func (c *Client) DeleteWebhook(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/webhooks/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/webhooks/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

@@ -80,7 +80,7 @@ func (c *Client) ListIPs() (*PaginatedIPs, error) {
 
 // GetIP finds an reserved IP by the full ID
 func (c *Client) GetIP(id string) (*IP, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/ips/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/ips/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -144,7 +144,7 @@ func (c *Client) NewIP(v *CreateIPRequest) (*IP, error) {
 
 // UpdateIP updates an IP
 func (c *Client) UpdateIP(id string, v *UpdateIPRequest) (*IP, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/ips/%s", id), v)
+	resp, err := c.SendPutRequest(pathf("/v2/ips/%s", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -171,7 +171,7 @@ func (c *Client) AssignIP(id, resourceID, resourceType, region string) (*SimpleR
 	actions.AssignToID = resourceID
 	actions.AssignToType = resourceType
 
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/ips/%s/actions", id), actions)
+	resp, err := c.SendPostRequest(pathf("/v2/ips/%s/actions", id), actions)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -187,7 +187,7 @@ func (c *Client) UnassignIP(id, region string) (*SimpleResponse, error) {
 		Region: region,
 	}
 
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/ips/%s/actions", id), actions)
+	resp, err := c.SendPostRequest(pathf("/v2/ips/%s/actions", id), actions)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -197,7 +197,7 @@ func (c *Client) UnassignIP(id, region string) (*SimpleResponse, error) {
 
 // DeleteIP deletes an IP
 func (c *Client) DeleteIP(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/ips/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/ips/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

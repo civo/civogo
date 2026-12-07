@@ -3,7 +3,7 @@ package civogo
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"net/url"
 	"time"
 )
 
@@ -19,10 +19,12 @@ type Charge struct {
 
 // ListCharges returns all charges for the calling API account
 func (c *Client) ListCharges(from, to time.Time) ([]Charge, error) {
-	url := "/v2/charges"
-	url = url + fmt.Sprintf("?from=%s&to=%s", from.Format(time.RFC3339), to.Format(time.RFC3339))
+	query := url.Values{
+		"from": {from.Format(time.RFC3339)},
+		"to":   {to.Format(time.RFC3339)},
+	}
 
-	resp, err := c.SendGetRequest(url)
+	resp, err := c.SendGetRequest("/v2/charges?" + query.Encode())
 	if err != nil {
 		return nil, decodeError(err)
 	}

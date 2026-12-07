@@ -170,7 +170,7 @@ func findString(slice []string, val string) bool {
 
 // GetVolume finds a volume by the full ID
 func (c *Client) GetVolume(id string) (*Volume, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/volumes/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/volumes/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -236,7 +236,7 @@ func (c *Client) NewVolume(v *VolumeConfig) (*VolumeResult, error) {
 // ResizeVolume resizes a volume
 // https://www.civo.com/api/volumes#resizing-a-volume
 func (c *Client) ResizeVolume(id string, size int) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/volumes/%s/resize", id), map[string]interface{}{
+	resp, err := c.SendPutRequest(pathf("/v2/volumes/%s/resize", id), map[string]interface{}{
 		"size_gb": size,
 		"region":  c.Region,
 	})
@@ -251,7 +251,7 @@ func (c *Client) ResizeVolume(id string, size int) (*SimpleResponse, error) {
 // AttachVolume attaches a volume to an instance
 // https://www.civo.com/api/volumes#attach-a-volume-to-an-instance
 func (c *Client) AttachVolume(id string, v VolumeAttachConfig) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/volumes/%s/attach", id), v)
+	resp, err := c.SendPutRequest(pathf("/v2/volumes/%s/attach", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -263,7 +263,7 @@ func (c *Client) AttachVolume(id string, v VolumeAttachConfig) (*SimpleResponse,
 // DetachVolume attach volume from any instances
 // https://www.civo.com/api/volumes#attach-a-volume-to-an-instance
 func (c *Client) DetachVolume(id string) (*SimpleResponse, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/volumes/%s/detach", id), map[string]string{
+	resp, err := c.SendPutRequest(pathf("/v2/volumes/%s/detach", id), map[string]string{
 		"region": c.Region,
 	})
 	if err != nil {
@@ -277,7 +277,7 @@ func (c *Client) DetachVolume(id string) (*SimpleResponse, error) {
 // DeleteVolume deletes a volumes
 // https://www.civo.com/api/volumes#deleting-a-volume
 func (c *Client) DeleteVolume(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/volumes/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/volumes/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -287,7 +287,7 @@ func (c *Client) DeleteVolume(id string) (*SimpleResponse, error) {
 
 // GetVolumeSnapshotByVolumeID retrieves a specific volume snapshot by volume ID and snapshot ID
 func (c *Client) GetVolumeSnapshotByVolumeID(volumeID, snapshotID string) (*VolumeSnapshot, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/volumes/%s/snapshots/%s", volumeID, snapshotID))
+	resp, err := c.SendGetRequest(pathf("/v2/volumes/%s/snapshots/%s", volumeID, snapshotID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -300,7 +300,7 @@ func (c *Client) GetVolumeSnapshotByVolumeID(volumeID, snapshotID string) (*Volu
 
 // ListVolumeSnapshotsByVolumeID returns all snapshots for a specific volume by volume ID
 func (c *Client) ListVolumeSnapshotsByVolumeID(volumeID string) ([]VolumeSnapshot, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/volumes/%s/snapshots", volumeID))
+	resp, err := c.SendGetRequest(pathf("/v2/volumes/%s/snapshots", volumeID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -315,7 +315,7 @@ func (c *Client) ListVolumeSnapshotsByVolumeID(volumeID string) ([]VolumeSnapsho
 
 // CreateVolumeSnapshot creates a snapshot of a volume
 func (c *Client) CreateVolumeSnapshot(volumeID string, config *VolumeSnapshotConfig) (*VolumeSnapshot, error) {
-	body, err := c.SendPostRequest(fmt.Sprintf("/v2/volumes/%s/snapshots", volumeID), config)
+	body, err := c.SendPostRequest(pathf("/v2/volumes/%s/snapshots", volumeID), config)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -330,7 +330,7 @@ func (c *Client) CreateVolumeSnapshot(volumeID string, config *VolumeSnapshotCon
 
 // DeleteVolumeAndAllSnapshot deletes a volume and all its snapshots
 func (c *Client) DeleteVolumeAndAllSnapshot(volumeID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/volumes/%s?delete_snapshot=true", volumeID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/volumes/%s", volumeID) + "?delete_snapshot=true")
 	if err != nil {
 		return nil, decodeError(err)
 	}

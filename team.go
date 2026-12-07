@@ -95,7 +95,7 @@ func (c *Client) FindTeam(search string) (*Team, error) {
 // RenameTeam changes the human set name for a team
 func (c *Client) RenameTeam(teamID, name string) (*Team, error) {
 	data := map[string]string{"name": name}
-	resp, err := c.SendPutRequest("/v2/teams/"+teamID, data)
+	resp, err := c.SendPutRequest(pathf("/v2/teams/%s", teamID), data)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -110,7 +110,7 @@ func (c *Client) RenameTeam(teamID, name string) (*Team, error) {
 
 // DeleteTeam removes a team (and therefore all team member access)
 func (c *Client) DeleteTeam(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest("/v2/teams/" + id)
+	resp, err := c.SendDeleteRequest(pathf("/v2/teams/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -120,7 +120,7 @@ func (c *Client) DeleteTeam(id string) (*SimpleResponse, error) {
 
 // ListTeamMembers returns a list of all team members (and their permissions) in the specified team
 func (c *Client) ListTeamMembers(teamID string) ([]TeamMember, error) {
-	resp, err := c.SendGetRequest("/v2/teams/" + teamID + "/members")
+	resp, err := c.SendGetRequest(pathf("/v2/teams/%s/members", teamID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -136,7 +136,7 @@ func (c *Client) ListTeamMembers(teamID string) ([]TeamMember, error) {
 // AddTeamMember adds a team member to the specified team, with permissions and roles (which are combinative)
 func (c *Client) AddTeamMember(teamID, userID, permissions, roles string) ([]TeamMember, error) {
 	data := map[string]string{"user_id": userID, "permissions": permissions, "roles": roles}
-	_, err := c.SendPostRequest("/v2/teams/"+teamID+"/members", data)
+	_, err := c.SendPostRequest(pathf("/v2/teams/%s/members", teamID), data)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -147,7 +147,7 @@ func (c *Client) AddTeamMember(teamID, userID, permissions, roles string) ([]Tea
 // UpdateTeamMember changes the permissions or roles for a specified team member
 func (c *Client) UpdateTeamMember(teamID, teamMemberID, permissions, roles string) (*TeamMember, error) {
 	data := map[string]string{"permissions": permissions, "roles": roles}
-	resp, err := c.SendPostRequest("/v2/teams/"+teamID+"/members/"+teamMemberID, data)
+	resp, err := c.SendPostRequest(pathf("/v2/teams/%s/members/%s", teamID, teamMemberID), data)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -162,7 +162,7 @@ func (c *Client) UpdateTeamMember(teamID, teamMemberID, permissions, roles strin
 
 // RemoveTeamMember removes the specified team member from the specified team
 func (c *Client) RemoveTeamMember(teamID, teamMemberID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest("/v2/teams/" + teamID + "/members/" + teamMemberID)
+	resp, err := c.SendDeleteRequest(pathf("/v2/teams/%s/members/%s", teamID, teamMemberID))
 	if err != nil {
 		return nil, decodeError(err)
 	}

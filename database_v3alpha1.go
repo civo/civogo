@@ -331,7 +331,7 @@ func (c *Client) ListDatabasesV3alpha1() (*PaginatedDatabases, error) {
 // the read-only endpoint, storage, extensions, parameters and the earliest
 // point in time it can be restored or forked to.
 func (c *Client) GetDatabaseV3alpha1(id string) (*Database, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v3alpha1/databases/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v3alpha1/databases/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -376,7 +376,7 @@ func (c *Client) RestoreDatabaseToPointInTime(id string, v *RestoreDatabaseToPoi
 		return nil, fmt.Errorf("a name is required to restore a database")
 	}
 	v.Region = c.v3alpha1Region(v.Region)
-	body, err := c.SendPostRequest(fmt.Sprintf("/v3alpha1/databases/%s/restore", id), v)
+	body, err := c.SendPostRequest(pathf("/v3alpha1/databases/%s/restore", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -389,7 +389,7 @@ func (c *Client) UpdateDatabaseV3alpha1(id string, v *UpdateDatabaseV3alpha1Requ
 		return nil, fmt.Errorf("an update request is required")
 	}
 	v.Region = c.v3alpha1Region(v.Region)
-	body, err := c.SendPatchRequest(fmt.Sprintf("/v3alpha1/databases/%s", id), v)
+	body, err := c.SendPatchRequest(pathf("/v3alpha1/databases/%s", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -486,7 +486,7 @@ func (c *Client) ListDatabaseBackupDestinationRegions() ([]DatabaseBackupDestina
 // v3alpha1 API, which also reports each backup's destination.
 func (c *Client) ListDatabaseBackupsV3alpha1(did string) (*PaginatedDatabaseBackup, error) {
 	items, err := paginateAll("databases/"+did+"/backups", func(page, perPage int) ([]DatabaseBackup, int, error) {
-		resp, err := c.SendGetRequest(fmt.Sprintf("/v3alpha1/databases/%s/backups?page=%d&per_page=%d", did, page, perPage))
+		resp, err := c.SendGetRequest(pathf("/v3alpha1/databases/%s/backups", did) + fmt.Sprintf("?page=%d&per_page=%d", page, perPage))
 		if err != nil {
 			return nil, 0, decodeError(err)
 		}
@@ -516,7 +516,7 @@ func (c *Client) ListDatabaseBackupsV3alpha1(did string) (*PaginatedDatabaseBack
 // GetDatabaseBackupV3alpha1 fetches one backup through the v3alpha1 API. id is
 // the manual backup UUID or the literal "scheduled".
 func (c *Client) GetDatabaseBackupV3alpha1(did, id string) (*DatabaseBackup, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v3alpha1/databases/%s/backups/%s", did, id))
+	resp, err := c.SendGetRequest(pathf("/v3alpha1/databases/%s/backups/%s", did, id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -531,7 +531,7 @@ func (c *Client) CreateDatabaseBackupV3alpha1(did string, v *DatabaseBackupCreat
 		return nil, fmt.Errorf("a backup request is required")
 	}
 	v.Region = c.v3alpha1Region(v.Region)
-	body, err := c.SendPostRequest(fmt.Sprintf("/v3alpha1/databases/%s/backups", did), v)
+	body, err := c.SendPostRequest(pathf("/v3alpha1/databases/%s/backups", did), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -546,7 +546,7 @@ func (c *Client) UpdateDatabaseBackupV3alpha1(did string, v *UpdateDatabaseBacku
 		return nil, fmt.Errorf("a backup update request is required")
 	}
 	v.Region = c.v3alpha1Region(v.Region)
-	body, err := c.SendPatchRequest(fmt.Sprintf("/v3alpha1/databases/%s/backups", did), v)
+	body, err := c.SendPatchRequest(pathf("/v3alpha1/databases/%s/backups", did), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -557,7 +557,7 @@ func (c *Client) UpdateDatabaseBackupV3alpha1(did string, v *UpdateDatabaseBacku
 // is the manual backup UUID or the literal "scheduled". The API answers with
 // an empty body, so there is no response to return.
 func (c *Client) DeleteDatabaseBackupV3alpha1(did, id string) error {
-	_, err := c.SendDeleteRequest(fmt.Sprintf("/v3alpha1/databases/%s/backups/%s", did, id))
+	_, err := c.SendDeleteRequest(pathf("/v3alpha1/databases/%s/backups/%s", did, id))
 	if err != nil {
 		return decodeError(err)
 	}
@@ -628,7 +628,7 @@ func (c *Client) UpgradeDatabase(id string, v *UpgradeDatabaseRequest) (*Databas
 		v = &UpgradeDatabaseRequest{}
 	}
 	v.Region = c.v3alpha1Region(v.Region)
-	body, err := c.SendPostRequest(fmt.Sprintf("/v3alpha1/databases/%s/upgrade", id), v)
+	body, err := c.SendPostRequest(pathf("/v3alpha1/databases/%s/upgrade", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -693,7 +693,7 @@ func (c *Client) UpgradeDatabaseVersion(id string, v *UpgradeDatabaseVersionRequ
 		v = &UpgradeDatabaseVersionRequest{}
 	}
 	v.Region = c.v3alpha1Region(v.Region)
-	body, err := c.SendPostRequest(fmt.Sprintf("/v3alpha1/databases/%s/upgrade-version", id), v)
+	body, err := c.SendPostRequest(pathf("/v3alpha1/databases/%s/upgrade-version", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}

@@ -3,7 +3,6 @@ package civogo
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 )
 
 // VolumeSnapshot is the point-in-time copy of a Volume
@@ -43,7 +42,7 @@ func (c *Client) ListVolumeSnapshots() ([]VolumeSnapshot, error) {
 
 // GetVolumeSnapshot retrieves a volume snapshot based on the provided snapshot ID.
 func (c *Client) GetVolumeSnapshot(id string) (*VolumeSnapshot, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/snapshots/%s?resource_type=volume", id))
+	resp, err := c.SendGetRequest(pathf("/v2/snapshots/%s", id) + "?resource_type=volume")
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -56,7 +55,7 @@ func (c *Client) GetVolumeSnapshot(id string) (*VolumeSnapshot, error) {
 
 // DeleteVolumeSnapshot deletes a volume snapshot
 func (c *Client) DeleteVolumeSnapshot(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/snapshots/%s?resource_type=volume", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/snapshots/%s", id) + "?resource_type=volume")
 	if err != nil {
 		return nil, decodeError(err)
 	}

@@ -49,7 +49,7 @@ func (c *Client) CreateRole(name, permissions string) (*Role, error) {
 
 // DeleteRole removes a non-built-in role from an organisation
 func (c *Client) DeleteRole(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest("/v2/roles/" + id)
+	resp, err := c.SendDeleteRequest(pathf("/v2/roles/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

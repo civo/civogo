@@ -1,4 +1,17 @@
 
+Unreleased
+=============
+
+* **Behaviour change**: IDs and other values in request paths are now
+  percent-encoded. Callers that already encode their IDs will have them
+  encoded twice, and the API will answer 404.
+* **Behaviour change**: requests are refused before they are sent, with an
+  error, when a path value is empty, is `.` or `..`, or contains a `/`.
+  The `Send*Request` methods refuse such paths too, along with paths that
+  can't be parsed, which used to panic.
+* VNC `duration` and `ListCharges` times are now encoded as query values;
+  `ListCharges` times with a `+` offset were read by the API as a space.
+
 0.2.57
 =============
 2021-11-02

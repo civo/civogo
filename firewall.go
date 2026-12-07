@@ -133,7 +133,7 @@ func (c *Client) NewFirewall(firewall *FirewallConfig) (*FirewallResult, error) 
 // RenameFirewall rename firewall
 func (c *Client) RenameFirewall(id string, f *FirewallConfig) (*SimpleResponse, error) {
 	f.Region = c.Region
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/firewalls/%s", id), f)
+	resp, err := c.SendPutRequest(pathf("/v2/firewalls/%s", id), f)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -143,7 +143,7 @@ func (c *Client) RenameFirewall(id string, f *FirewallConfig) (*SimpleResponse, 
 
 // DeleteFirewall deletes an firewall
 func (c *Client) DeleteFirewall(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest("/v2/firewalls/" + id)
+	resp, err := c.SendDeleteRequest(pathf("/v2/firewalls/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -160,7 +160,7 @@ func (c *Client) NewFirewallRule(r *FirewallRuleConfig) (*FirewallRule, error) {
 
 	r.Region = c.Region
 
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/firewalls/%s/rules", r.FirewallID), r)
+	resp, err := c.SendPostRequest(pathf("/v2/firewalls/%s/rules", r.FirewallID), r)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -175,7 +175,7 @@ func (c *Client) NewFirewallRule(r *FirewallRuleConfig) (*FirewallRule, error) {
 
 // ListFirewallRules get all rules for a firewall
 func (c *Client) ListFirewallRules(id string) ([]FirewallRule, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/firewalls/%s/rules", id))
+	resp, err := c.SendGetRequest(pathf("/v2/firewalls/%s/rules", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -217,7 +217,7 @@ func (c *Client) FindFirewallRule(firewallID string, search string) (*FirewallRu
 
 // DeleteFirewallRule deletes an firewall
 func (c *Client) DeleteFirewallRule(id string, ruleID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/firewalls/%s/rules/%s", id, ruleID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/firewalls/%s/rules/%s", id, ruleID))
 	if err != nil {
 		return nil, decodeError(err)
 	}

@@ -42,7 +42,7 @@ func (c *Client) GetDefaultVPCNetwork() (*Network, error) {
 
 // GetVPCNetwork gets a network with ID using VPC API path
 func (c *Client) GetVPCNetwork(id string) (*Network, error) {
-	resp, err := c.SendGetRequest("/v2/vpc/networks/" + id)
+	resp, err := c.SendGetRequest(pathf("/v2/vpc/networks/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -120,7 +120,7 @@ func (c *Client) FindVPCNetwork(search string) (*Network, error) {
 // RenameVPCNetwork renames an existing private network using VPC API path
 func (c *Client) RenameVPCNetwork(label, id string) (*NetworkResult, error) {
 	nc := NetworkConfig{Label: label, Region: c.Region}
-	body, err := c.SendPutRequest("/v2/vpc/networks/"+id, nc)
+	body, err := c.SendPutRequest(pathf("/v2/vpc/networks/%s", id), nc)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -135,7 +135,7 @@ func (c *Client) RenameVPCNetwork(label, id string) (*NetworkResult, error) {
 
 // DeleteVPCNetwork deletes a private network using VPC API path
 func (c *Client) DeleteVPCNetwork(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/vpc/networks/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/vpc/networks/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -160,7 +160,7 @@ func (c *Client) CreateVPCNetwork(nc NetworkConfig) (*NetworkResult, error) {
 
 // UpdateVPCNetwork updates an existing network using VPC API path
 func (c *Client) UpdateVPCNetwork(id string, nc NetworkConfig) (*NetworkResult, error) {
-	body, err := c.SendPutRequest("/v2/vpc/networks/"+id, nc)
+	body, err := c.SendPutRequest(pathf("/v2/vpc/networks/%s", id), nc)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -179,7 +179,7 @@ func (c *Client) UpdateVPCNetwork(id string, nc NetworkConfig) (*NetworkResult, 
 
 // GetVPCSubnet gets a subnet with ID using VPC API path
 func (c *Client) GetVPCSubnet(networkID, subnetID string) (*Subnet, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/vpc/networks/%s/subnets/%s", networkID, subnetID))
+	resp, err := c.SendGetRequest(pathf("/v2/vpc/networks/%s/subnets/%s", networkID, subnetID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -191,7 +191,7 @@ func (c *Client) GetVPCSubnet(networkID, subnetID string) (*Subnet, error) {
 
 // ListVPCSubnets lists all subnets for a private network using VPC API path
 func (c *Client) ListVPCSubnets(networkID string) ([]Subnet, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/vpc/networks/%s/subnets", networkID))
+	resp, err := c.SendGetRequest(pathf("/v2/vpc/networks/%s/subnets", networkID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -206,7 +206,7 @@ func (c *Client) ListVPCSubnets(networkID string) ([]Subnet, error) {
 
 // CreateVPCSubnet creates a new subnet for a private network using VPC API path
 func (c *Client) CreateVPCSubnet(networkID string, subnet SubnetConfig) (*Subnet, error) {
-	body, err := c.SendPostRequest(fmt.Sprintf("/v2/vpc/networks/%s/subnets", networkID), subnet)
+	body, err := c.SendPostRequest(pathf("/v2/vpc/networks/%s/subnets", networkID), subnet)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -255,7 +255,7 @@ func (c *Client) FindVPCSubnet(search, networkID string) (*Subnet, error) {
 
 // AttachVPCSubnetToInstance attaches a subnet to an instance using VPC API path
 func (c *Client) AttachVPCSubnetToInstance(networkID, subnetID string, route *CreateRoute) (*Route, error) {
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/vpc/networks/%s/subnets/%s/routes", networkID, subnetID), route)
+	resp, err := c.SendPostRequest(pathf("/v2/vpc/networks/%s/subnets/%s/routes", networkID, subnetID), route)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -270,7 +270,7 @@ func (c *Client) AttachVPCSubnetToInstance(networkID, subnetID string, route *Cr
 
 // DetachVPCSubnetFromInstance detaches a subnet from an instance using VPC API path
 func (c *Client) DetachVPCSubnetFromInstance(networkID, subnetID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/vpc/networks/%s/subnets/%s/routes", networkID, subnetID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/vpc/networks/%s/subnets/%s/routes", networkID, subnetID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -280,7 +280,7 @@ func (c *Client) DetachVPCSubnetFromInstance(networkID, subnetID string) (*Simpl
 
 // DeleteVPCSubnet deletes a subnet using VPC API path
 func (c *Client) DeleteVPCSubnet(networkID, subnetID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/vpc/networks/%s/subnets/%s", networkID, subnetID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/vpc/networks/%s/subnets/%s", networkID, subnetID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -359,7 +359,7 @@ func (c *Client) NewVPCFirewall(firewall *FirewallConfig) (*FirewallResult, erro
 // RenameVPCFirewall renames a firewall using VPC API path
 func (c *Client) RenameVPCFirewall(id string, f *FirewallConfig) (*SimpleResponse, error) {
 	f.Region = c.Region
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/vpc/firewalls/%s", id), f)
+	resp, err := c.SendPutRequest(pathf("/v2/vpc/firewalls/%s", id), f)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -369,7 +369,7 @@ func (c *Client) RenameVPCFirewall(id string, f *FirewallConfig) (*SimpleRespons
 
 // DeleteVPCFirewall deletes a firewall using VPC API path
 func (c *Client) DeleteVPCFirewall(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest("/v2/vpc/firewalls/" + id)
+	resp, err := c.SendDeleteRequest(pathf("/v2/vpc/firewalls/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -390,7 +390,7 @@ func (c *Client) NewVPCFirewallRule(r *FirewallRuleConfig) (*FirewallRule, error
 
 	r.Region = c.Region
 
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/vpc/firewalls/%s/rules", r.FirewallID), r)
+	resp, err := c.SendPostRequest(pathf("/v2/vpc/firewalls/%s/rules", r.FirewallID), r)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -405,7 +405,7 @@ func (c *Client) NewVPCFirewallRule(r *FirewallRuleConfig) (*FirewallRule, error
 
 // ListVPCFirewallRules gets all rules for a firewall using VPC API path
 func (c *Client) ListVPCFirewallRules(id string) ([]FirewallRule, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/vpc/firewalls/%s/rules", id))
+	resp, err := c.SendGetRequest(pathf("/v2/vpc/firewalls/%s/rules", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -447,7 +447,7 @@ func (c *Client) FindVPCFirewallRule(firewallID string, search string) (*Firewal
 
 // DeleteVPCFirewallRule deletes a firewall rule using VPC API path
 func (c *Client) DeleteVPCFirewallRule(id string, ruleID string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/vpc/firewalls/%s/rules/%s", id, ruleID))
+	resp, err := c.SendDeleteRequest(pathf("/v2/vpc/firewalls/%s/rules/%s", id, ruleID))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -476,7 +476,7 @@ func (c *Client) ListVPCLoadBalancers() ([]LoadBalancer, error) {
 
 // GetVPCLoadBalancer returns a load balancer using VPC API path
 func (c *Client) GetVPCLoadBalancer(id string) (*LoadBalancer, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/vpc/loadbalancers/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/vpc/loadbalancers/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -540,7 +540,7 @@ func (c *Client) CreateVPCLoadBalancer(r *LoadBalancerConfig) (*LoadBalancer, er
 
 // UpdateVPCLoadBalancer updates a load balancer using VPC API path
 func (c *Client) UpdateVPCLoadBalancer(id string, r *LoadBalancerUpdateConfig) (*LoadBalancer, error) {
-	body, err := c.SendPutRequest(fmt.Sprintf("/v2/vpc/loadbalancers/%s", id), r)
+	body, err := c.SendPutRequest(pathf("/v2/vpc/loadbalancers/%s", id), r)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -555,7 +555,7 @@ func (c *Client) UpdateVPCLoadBalancer(id string, r *LoadBalancerUpdateConfig) (
 
 // DeleteVPCLoadBalancer deletes a load balancer using VPC API path
 func (c *Client) DeleteVPCLoadBalancer(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/vpc/loadbalancers/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/vpc/loadbalancers/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -592,7 +592,7 @@ func (c *Client) ListVPCIPs() (*PaginatedIPs, error) {
 
 // GetVPCIP finds a reserved IP by the full ID using VPC API path
 func (c *Client) GetVPCIP(id string) (*IP, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/vpc/ips/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/vpc/ips/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -656,7 +656,7 @@ func (c *Client) NewVPCIP(v *CreateIPRequest) (*IP, error) {
 
 // UpdateVPCIP updates a reserved IP using VPC API path
 func (c *Client) UpdateVPCIP(id string, v *UpdateIPRequest) (*IP, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/vpc/ips/%s", id), v)
+	resp, err := c.SendPutRequest(pathf("/v2/vpc/ips/%s", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -683,7 +683,7 @@ func (c *Client) AssignVPCIP(id, resourceID, resourceType, region string) (*Simp
 	actions.AssignToID = resourceID
 	actions.AssignToType = resourceType
 
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/vpc/ips/%s/actions", id), actions)
+	resp, err := c.SendPostRequest(pathf("/v2/vpc/ips/%s/actions", id), actions)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -698,7 +698,7 @@ func (c *Client) UnassignVPCIP(id, region string) (*SimpleResponse, error) {
 		Region: region,
 	}
 
-	resp, err := c.SendPostRequest(fmt.Sprintf("/v2/vpc/ips/%s/actions", id), actions)
+	resp, err := c.SendPostRequest(pathf("/v2/vpc/ips/%s/actions", id), actions)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -708,7 +708,7 @@ func (c *Client) UnassignVPCIP(id, region string) (*SimpleResponse, error) {
 
 // DeleteVPCIP deletes a reserved IP using VPC API path
 func (c *Client) DeleteVPCIP(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/vpc/ips/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/vpc/ips/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}

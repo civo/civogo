@@ -97,7 +97,7 @@ func (c *Client) ListDiskImages(includeCustom ...bool) ([]DiskImage, error) {
 
 // GetDiskImage get one disk image using the id
 func (c *Client) GetDiskImage(id string) (*DiskImage, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/disk_images/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/disk_images/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -179,7 +179,7 @@ func (c *Client) CreateDiskImage(params *CreateDiskImageParams) (*CreateDiskImag
 
 // DeleteDiskImage deletes a disk image by its ID
 func (c *Client) DeleteDiskImage(id string) error {
-	_, err := c.SendDeleteRequest(fmt.Sprintf("/v2/disk_images/%s", id))
+	_, err := c.SendDeleteRequest(pathf("/v2/disk_images/%s", id))
 	if err != nil {
 		return decodeError(err)
 	}

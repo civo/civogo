@@ -76,7 +76,7 @@ func (c *Client) ListObjectStores() (*PaginatedObjectstores, error) {
 
 // GetObjectStore finds an objectstore by the full ID
 func (c *Client) GetObjectStore(id string) (*ObjectStore, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/objectstores/%s", id))
+	resp, err := c.SendGetRequest(pathf("/v2/objectstores/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -140,7 +140,7 @@ func (c *Client) NewObjectStore(v *CreateObjectStoreRequest) (*ObjectStore, erro
 
 // UpdateObjectStore updates an objectstore
 func (c *Client) UpdateObjectStore(id string, v *UpdateObjectStoreRequest) (*ObjectStore, error) {
-	resp, err := c.SendPutRequest(fmt.Sprintf("/v2/objectstores/%s", id), v)
+	resp, err := c.SendPutRequest(pathf("/v2/objectstores/%s", id), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -155,7 +155,7 @@ func (c *Client) UpdateObjectStore(id string, v *UpdateObjectStoreRequest) (*Obj
 
 // DeleteObjectStore deletes an objectstore
 func (c *Client) DeleteObjectStore(id string) (*SimpleResponse, error) {
-	resp, err := c.SendDeleteRequest(fmt.Sprintf("/v2/objectstores/%s", id))
+	resp, err := c.SendDeleteRequest(pathf("/v2/objectstores/%s", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
@@ -165,7 +165,7 @@ func (c *Client) DeleteObjectStore(id string) (*SimpleResponse, error) {
 
 // GetObjectStoreStats returns the stats for an objectstore
 func (c *Client) GetObjectStoreStats(id string) (*ObjectStoreStats, error) {
-	resp, err := c.SendGetRequest(fmt.Sprintf("/v2/objectstores/%s/stats", id))
+	resp, err := c.SendGetRequest(pathf("/v2/objectstores/%s/stats", id))
 	if err != nil {
 		return nil, decodeError(err)
 	}
