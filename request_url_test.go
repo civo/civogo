@@ -37,9 +37,9 @@ var requestURLExclusions = map[string]string{
 	"SetUserAgent":         "sends no request",
 }
 
-// recordedRequest is a request as sent on the wire and as a server sees its
+// sweptRequest is a request as sent on the wire and as a server sees its
 // path after decoding.
-type recordedRequest struct {
+type sweptRequest struct {
 	uri         string
 	decodedPath string
 }
@@ -50,17 +50,17 @@ type recordedRequest struct {
 // value; the sweep covers caller values only.
 type requestRecorder struct {
 	mu       sync.Mutex
-	requests []recordedRequest
+	requests []sweptRequest
 }
 
 func (r *requestRecorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
-	r.requests = append(r.requests, recordedRequest{uri: req.RequestURI, decodedPath: req.URL.Path})
+	r.requests = append(r.requests, sweptRequest{uri: req.RequestURI, decodedPath: req.URL.Path})
 	r.mu.Unlock()
 	w.Write([]byte(`{}`))
 }
 
-func (r *requestRecorder) take() []recordedRequest {
+func (r *requestRecorder) take() []sweptRequest {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	requests := r.requests
@@ -149,7 +149,7 @@ func returnedError(results []reflect.Value) bool {
 // checkRequest fails the test if the request has a dot segment, or if any of
 // its path segments, query keys or query values is a fragment of value, on the
 // wire or in the decoded path.
-func checkRequest(t *testing.T, request recordedRequest, value string) {
+func checkRequest(t *testing.T, request sweptRequest, value string) {
 	t.Helper()
 
 	uri := request.uri
