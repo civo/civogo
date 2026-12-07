@@ -16,7 +16,7 @@ import (
 // unescaped: "/" adds a path segment, "?" starts a query, "&" and "=" add
 // query parameters, "#" cuts the URL short, and ".." climbs out of the
 // resource's path.
-var callerValues = []string{"s/t?u=v&w#x", ".."}
+var callerValues = []string{"s/t?u=v&w#x", ".", ".."}
 
 // requestURLExclusions lists the Client methods the sweep does not call,
 // with the reason for each.
@@ -55,7 +55,8 @@ func (r *requestRecorder) take() []string {
 // TestRequestURLsKeepCallerValuesIntact calls every Client method with each
 // of callerValues in every string argument and string field, and checks that
 // no request URI it sends has the value split across path segments, spilled
-// into extra query parameters or turned into a dot segment.
+// into extra query parameters or turned into a dot segment. Every method must
+// send a request, except that it may refuse a dot segment with an error.
 func TestRequestURLsKeepCallerValuesIntact(t *testing.T) {
 	for _, value := range callerValues {
 		t.Run(value, func(t *testing.T) {
@@ -74,6 +75,11 @@ func sweepClientMethods(t *testing.T, value string) {
 		t.Fatal(err)
 	}
 	client.httpClient.Timeout = 5 * time.Second
+	client.Region = value
+
+	// url.PathEscape leaves "." and ".." as they are, so the client refuses
+	// them instead of escaping them.
+	refusable := value == "." || value == ".."
 
 	clientType := reflect.TypeOf(client)
 	for i := 0; i < clientType.NumMethod(); i++ {
@@ -92,34 +98,53 @@ func sweepClientMethods(t *testing.T, value string) {
 				args = append(args, callerArgument(in, value))
 			}
 
+			var results []reflect.Value
 			func() {
 				defer func() {
 					if p := recover(); p != nil {
 						t.Errorf("panicked: %v", p)
 					}
 				}()
-				method.Func.Call(args)
+				results = method.Func.Call(args)
 			}()
 
-			for _, uri := range recorder.take() {
-				checkRequestURI(t, uri)
+			uris := recorder.take()
+			if len(uris) == 0 && results != nil && !(refusable && returnedError(results)) {
+				t.Errorf("sent no request, so the sweep checked nothing; returned %v", results)
+			}
+			for _, uri := range uris {
+				checkRequestURI(t, uri, value)
 			}
 		})
 	}
 }
 
-// checkRequestURI fails the test if a caller value reached uri without being
-// escaped.
-func checkRequestURI(t *testing.T, uri string) {
+// returnedError reports whether a method's results end in a non-nil error.
+func returnedError(results []reflect.Value) bool {
+	if len(results) == 0 {
+		return false
+	}
+	err, ok := results[len(results)-1].Interface().(error)
+	return ok && err != nil
+}
+
+// checkRequestURI fails the test if uri has a dot segment, or if any of its
+// path segments, query keys or query values is a fragment of value.
+func checkRequestURI(t *testing.T, uri, value string) {
 	t.Helper()
 
 	path, rawQuery, _ := strings.Cut(uri, "?")
-	if strings.Contains(path, "s/t") {
-		t.Errorf("request %q splits the caller's value across path segments", uri)
-	}
 	for _, segment := range strings.Split(path, "/") {
 		if segment == "." || segment == ".." {
 			t.Errorf("request %q has a dot segment", uri)
+		}
+		unescaped, err := url.PathUnescape(segment)
+		if err != nil {
+			t.Errorf("request %q has an unparseable path segment %q: %v", uri, segment, err)
+			continue
+		}
+		if isFragment(unescaped, value) {
+			t.Errorf("request %q splits the caller's value across path segments", uri)
 		}
 	}
 
@@ -128,11 +153,18 @@ func checkRequestURI(t *testing.T, uri string) {
 		t.Errorf("request %q has an unparseable query: %v", uri, err)
 		return
 	}
-	for _, key := range []string{"u", "w"} {
-		if query.Has(key) {
-			t.Errorf("request %q adds a %q query parameter from the caller's value", uri, key)
+	for key, values := range query {
+		for _, s := range append(values, key) {
+			if isFragment(s, value) {
+				t.Errorf("request %q splits the caller's value across query parameters", uri)
+			}
 		}
 	}
+}
+
+// isFragment reports whether s is part of value but not all of it.
+func isFragment(s, value string) bool {
+	return s != "" && s != value && strings.Contains(value, s)
 }
 
 // callerArgument returns a value of type typ with value in every string it
