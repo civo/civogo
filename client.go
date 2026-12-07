@@ -200,12 +200,35 @@ func (c *Client) prepareClientURL(requestURL string) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, segment := range strings.Split(u.EscapedPath(), "/") {
-		if segment == "." || segment == ".." {
-			return nil, fmt.Errorf("request path %q contains a dot segment", requestURL)
-		}
+	request, err := url.Parse(requestURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPathSegments(request.EscapedPath()); err != nil {
+		return nil, fmt.Errorf("request path %q: %w", requestURL, err)
 	}
 	return u, nil
+}
+
+// checkPathSegments rejects a path that would address a different resource
+// once a server decodes it: one with an empty segment, a "." or ".." segment,
+// or a segment holding an encoded "/".
+func checkPathSegments(escapedPath string) error {
+	for _, segment := range strings.Split(strings.TrimPrefix(escapedPath, "/"), "/") {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil {
+			return err
+		}
+		switch {
+		case decoded == "":
+			return errors.New("empty segment")
+		case decoded == "." || decoded == "..":
+			return fmt.Errorf("dot segment %q", segment)
+		case strings.Contains(decoded, "/"):
+			return fmt.Errorf("segment %q contains an encoded slash", segment)
+		}
+	}
+	return nil
 }
 
 func (c *Client) sendRequest(req *http.Request) ([]byte, error) {

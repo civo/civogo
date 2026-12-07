@@ -115,7 +115,7 @@ func TestRequestPathEscapesIDs(t *testing.T) {
 		want string
 	}{
 		{id: "abc?region=fra1", want: "/v2/instances/abc%3Fregion=fra1"},
-		{id: "../volumes/abc", want: "/v2/instances/..%2Fvolumes%2Fabc"},
+		{id: "%2E%2E", want: "/v2/instances/%252E%252E"},
 		{id: "abc#fragment", want: "/v2/instances/abc%23fragment"},
 		{id: "bad\x7f", want: "/v2/instances/bad%7F"},
 	}
@@ -146,16 +146,46 @@ func TestRequestPathKeepsIPv6Address(t *testing.T) {
 	}
 }
 
-func TestRequestPathRejectsDotSegments(t *testing.T) {
+func TestRequestPathRejectsValuesThatChangeTheResource(t *testing.T) {
 	client, received := recordingClient(t, `{}`)
 
-	for _, id := range []string{".", ".."} {
+	for _, id := range []string{"", ".", "..", "a/b", "../volumes/abc", "abc/../../networks"} {
 		if _, err := client.GetVolumeSnapshotByVolumeID(id, "abc"); err == nil {
 			t.Errorf("GetVolumeSnapshotByVolumeID(%q) expected an error", id)
 		}
 	}
 	if received.Path != "" {
 		t.Errorf("unexpected request to %q", received.Path)
+	}
+}
+
+func TestSendRequestRejectsPathsThatChangeOnDecoding(t *testing.T) {
+	client, received := recordingClient(t, `{}`)
+
+	for _, path := range []string{
+		"/v2/instances/",
+		"/v2//instances",
+		"/v2/instances/.",
+		"/v2/instances/%2e%2e",
+		"/v2/instances/abc%2F..%2F..%2Fnetworks",
+	} {
+		if _, err := client.SendGetRequest(path); err == nil {
+			t.Errorf("SendGetRequest(%q) expected an error", path)
+		}
+	}
+	if received.Path != "" {
+		t.Errorf("unexpected request to %q", received.Path)
+	}
+}
+
+func TestSendRequestAllowsEscapedValues(t *testing.T) {
+	client, received := recordingClient(t, `{}`)
+
+	if _, err := client.SendGetRequest("/v2/instances/a%3Fb%25c?page=1"); err != nil {
+		t.Fatal(err)
+	}
+	if received.EscapedPath() != "/v2/instances/a%3Fb%25c" {
+		t.Errorf("got path %q", received.EscapedPath())
 	}
 }
 
