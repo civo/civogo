@@ -688,8 +688,8 @@ func (c *Client) CancelDatabaseVersionUpgrade(id string) (*Database, error) {
 
 // ListDatabaseVersionsForNetwork returns the database versions a new database
 // on a network can use in the client's region. Databases on a network share an
-// engine release, which may not run every version until it is upgraded. An
-// empty networkID returns the region's offering.
+// engine release, which may not run every version the region offers. An empty
+// networkID returns the region's offering.
 func (c *Client) ListDatabaseVersionsForNetwork(networkID string) (map[string][]SupportedSoftwareVersion, error) {
 	path := "/v3alpha1/databases/versions"
 	if networkID != "" {
