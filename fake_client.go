@@ -1,8 +1,11 @@
 package civogo
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -301,31 +304,80 @@ func (c *FakeClient) generateID() string {
 }
 
 func (c *FakeClient) generatePublicIP() string {
-	s := rand.NewSource(time.Now().UnixNano())
-	r := rand.New(s)
-	return fmt.Sprintf("%v.%v.%v.%v", r.Intn(256), r.Intn(256), r.Intn(256), r.Intn(256))
+	return fmt.Sprintf("%v.%v.%v.%v", rand.Intn(256), rand.Intn(256), rand.Intn(256), rand.Intn(256))
+}
+
+// notFound reports that no stored item has the given id, as kind.
+func notFound(kind constError, id string) error {
+	return kind.wrap(fmt.Errorf("unable to find %s", id))
+}
+
+type matchKind int
+
+const (
+	noMatch matchKind = iota
+	partialMatch
+	exactMatch
+)
+
+// matchFields reports how search matches the best of fields.
+func matchFields(search string, fields ...string) matchKind {
+	best := noMatch
+	for _, f := range fields {
+		if f == search {
+			return exactMatch
+		}
+		if strings.Contains(f, search) {
+			best = partialMatch
+		}
+	}
+	return best
+}
+
+// matchFold is matchFields ignoring case, as the real Client compares Kubernetes names.
+func matchFold(search, field string) matchKind {
+	return matchFields(strings.ToLower(search), strings.ToLower(field))
+}
+
+// findOne selects items the way the real Client's Find* methods do: an exact
+// match wins, then a single partial match; otherwise MultipleMatchesError or
+// ZeroMatchesError. It returns a copy so callers can't mutate the fake's state.
+func findOne[T any](items []T, search string, match func(T) matchKind) (*T, error) {
+	var found T
+	partials := 0
+	for _, item := range items {
+		switch match(item) {
+		case exactMatch:
+			return &item, nil
+		case partialMatch:
+			found = item
+			partials++
+		}
+	}
+
+	switch partials {
+	case 1:
+		return &found, nil
+	case 0:
+		return nil, ZeroMatchesError.wrap(fmt.Errorf("unable to find %s, zero matches", search))
+	default:
+		return nil, MultipleMatchesError.wrap(fmt.Errorf("unable to find %s because there were multiple matches", search))
+	}
 }
 
 // ListCharges implemented in a fake way for automated tests
 func (c *FakeClient) ListCharges(from, to time.Time) ([]Charge, error) {
-	return []Charge{}, nil
+	return append([]Charge{}, c.Charges...), nil
 }
 
 // ListDNSDomains implemented in a fake way for automated tests
 func (c *FakeClient) ListDNSDomains() ([]DNSDomain, error) {
-	return c.Domains, nil
+	return slices.Clone(c.Domains), nil
 }
 
 // FindDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) FindDNSDomain(search string) (*DNSDomain, error) {
-	for _, domain := range c.Domains {
-		if strings.Contains(domain.Name, search) {
-			return &domain, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.Domains, search, func(d DNSDomain) matchKind { return matchFields(search, d.Name, d.ID) })
 }
 
 // CreateDNSDomain implemented in a fake way for automated tests
@@ -352,9 +404,10 @@ func (c *FakeClient) GetDNSDomain(name string) (*DNSDomain, error) {
 // UpdateDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, error) {
 	for i, domain := range c.Domains {
-		if domain.Name == d.Name {
-			c.Domains[i] = *d
-			return d, nil
+		if domain.ID == d.ID {
+			c.Domains[i].Name = name
+			updated := c.Domains[i]
+			return &updated, nil
 		}
 	}
 
@@ -370,7 +423,8 @@ func (c *FakeClient) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
 			c.Domains[i].VerifiedAt = &now
 			c.Domains[i].VerificationRecordName = ""
 			c.Domains[i].VerificationRecordValue = ""
-			return &c.Domains[i], nil
+			verified := c.Domains[i]
+			return &verified, nil
 		}
 	}
 
@@ -380,7 +434,7 @@ func (c *FakeClient) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
 // DeleteDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) DeleteDNSDomain(d *DNSDomain) (*SimpleResponse, error) {
 	for i, domain := range c.Domains {
-		if domain.Name == d.Name {
+		if domain.ID == d.ID {
 			c.Domains[len(c.Domains)-1], c.Domains[i] = c.Domains[i], c.Domains[len(c.Domains)-1]
 			c.Domains = c.Domains[:len(c.Domains)-1]
 			return &SimpleResponse{Result: "success"}, nil
@@ -406,7 +460,13 @@ func (c *FakeClient) CreateDNSRecord(domainID string, r *DNSRecordConfig) (*DNSR
 
 // ListDNSRecords implemented in a fake way for automated tests
 func (c *FakeClient) ListDNSRecords(dnsDomainID string) ([]DNSRecord, error) {
-	return c.DomainRecords, nil
+	records := make([]DNSRecord, 0)
+	for _, record := range c.DomainRecords {
+		if record.DNSDomainID == dnsDomainID {
+			records = append(records, record)
+		}
+	}
+	return records, nil
 }
 
 // GetDNSRecord implemented in a fake way for automated tests
@@ -423,15 +483,10 @@ func (c *FakeClient) GetDNSRecord(domainID, domainRecordID string) (*DNSRecord, 
 // UpdateDNSRecord implemented in a fake way for automated tests
 func (c *FakeClient) UpdateDNSRecord(r *DNSRecord, rc *DNSRecordConfig) (*DNSRecord, error) {
 	for i, record := range c.DomainRecords {
-		if record.ID == r.ID {
-			record := DNSRecord{
-				ID:          c.generateID(),
-				DNSDomainID: record.DNSDomainID,
-				Name:        rc.Name,
-				Value:       rc.Value,
-				Type:        rc.Type,
-			}
-
+		if record.ID == r.ID && record.DNSDomainID == r.DNSDomainID {
+			record.Name = rc.Name
+			record.Value = rc.Value
+			record.Type = rc.Type
 			c.DomainRecords[i] = record
 			return &record, nil
 		}
@@ -442,8 +497,15 @@ func (c *FakeClient) UpdateDNSRecord(r *DNSRecord, rc *DNSRecordConfig) (*DNSRec
 
 // DeleteDNSRecord implemented in a fake way for automated tests
 func (c *FakeClient) DeleteDNSRecord(r *DNSRecord) (*SimpleResponse, error) {
+	if r.ID == "" {
+		return nil, IDisEmptyError.wrap(errors.New("ID is empty"))
+	}
+	if r.DNSDomainID == "" {
+		return nil, IDisEmptyError.wrap(errors.New("DNSDomainID is empty"))
+	}
+
 	for i, record := range c.DomainRecords {
-		if record.ID == r.ID {
+		if record.ID == r.ID && record.DNSDomainID == r.DNSDomainID {
 			c.DomainRecords[len(c.DomainRecords)-1], c.DomainRecords[i] = c.DomainRecords[i], c.DomainRecords[len(c.DomainRecords)-1]
 			c.DomainRecords = c.DomainRecords[:len(c.DomainRecords)-1]
 			return &SimpleResponse{Result: "success"}, nil
@@ -455,26 +517,23 @@ func (c *FakeClient) DeleteDNSRecord(r *DNSRecord) (*SimpleResponse, error) {
 
 // ListFirewalls implemented in a fake way for automated tests
 func (c *FakeClient) ListFirewalls() ([]Firewall, error) {
-	return c.Firewalls, nil
+	return slices.Clone(c.Firewalls), nil
 }
 
 // FindFirewall implemented in a fake way for automated tests
 func (c *FakeClient) FindFirewall(search string) (*Firewall, error) {
-	for _, firewall := range c.Firewalls {
-		if strings.Contains(firewall.Name, search) {
-			return &firewall, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.Firewalls, search, func(f Firewall) matchKind { return matchFields(search, f.Name, f.ID) })
 }
 
 // NewFirewall implemented in a fake way for automated tests
-func (c *FakeClient) NewFirewall(*FirewallConfig) (*FirewallResult, error) {
+func (c *FakeClient) NewFirewall(config *FirewallConfig) (*FirewallResult, error) {
+	if config == nil {
+		config = &FirewallConfig{}
+	}
 	firewall := Firewall{
-		ID:   c.generateID(),
-		Name: "fw-name",
+		ID:        c.generateID(),
+		Name:      config.Name,
+		NetworkID: config.NetworkID,
 	}
 	c.Firewalls = append(c.Firewalls, firewall)
 
@@ -494,8 +553,7 @@ func (c *FakeClient) RenameFirewall(id string, f *FirewallConfig) (*SimpleRespon
 		}
 	}
 
-	err := fmt.Errorf("unable to find %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseFirewallNotFoundError, id)
 }
 
 // DeleteFirewall implemented in a fake way for automated tests
@@ -508,18 +566,22 @@ func (c *FakeClient) DeleteFirewall(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseFirewallNotFoundError, id)
 }
 
 // NewFirewallRule implemented in a fake way for automated tests
 func (c *FakeClient) NewFirewallRule(r *FirewallRuleConfig) (*FirewallRule, error) {
 	rule := FirewallRule{
-		ID:        c.generateID(),
-		Protocol:  r.Protocol,
-		StartPort: r.StartPort,
-		EndPort:   r.EndPort,
-		Cidr:      r.Cidr,
-		Label:     r.Label,
+		ID:         c.generateID(),
+		FirewallID: r.FirewallID,
+		Protocol:   r.Protocol,
+		StartPort:  r.StartPort,
+		EndPort:    r.EndPort,
+		Cidr:       r.Cidr,
+		Direction:  r.Direction,
+		Action:     r.Action,
+		Label:      r.Label,
+		Ports:      r.Ports,
 	}
 	c.FirewallRules = append(c.FirewallRules, rule)
 	return &rule, nil
@@ -527,38 +589,41 @@ func (c *FakeClient) NewFirewallRule(r *FirewallRuleConfig) (*FirewallRule, erro
 
 // ListFirewallRules implemented in a fake way for automated tests
 func (c *FakeClient) ListFirewallRules(id string) ([]FirewallRule, error) {
-	return c.FirewallRules, nil
+	return c.firewallRules(id), nil
+}
+
+func (c *FakeClient) firewallRules(firewallID string) []FirewallRule {
+	rules := make([]FirewallRule, 0)
+	for _, rule := range c.FirewallRules {
+		if rule.FirewallID == firewallID {
+			rules = append(rules, rule)
+		}
+	}
+	return rules
 }
 
 // FindFirewallRule implemented in a fake way for automated tests
 func (c *FakeClient) FindFirewallRule(firewallID string, search string) (*FirewallRule, error) {
-	for _, rule := range c.FirewallRules {
-		if rule.FirewallID == firewallID && strings.Contains(rule.Label, search) {
-			return &rule, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.firewallRules(firewallID), search, func(r FirewallRule) matchKind { return matchFields(search, r.ID) })
 }
 
 // DeleteFirewallRule implemented in a fake way for automated tests
 func (c *FakeClient) DeleteFirewallRule(id string, ruleID string) (*SimpleResponse, error) {
 	for i, rule := range c.FirewallRules {
-		if rule.ID == ruleID {
+		if rule.ID == ruleID && rule.FirewallID == id {
 			c.FirewallRules[len(c.FirewallRules)-1], c.FirewallRules[i] = c.FirewallRules[i], c.FirewallRules[len(c.FirewallRules)-1]
 			c.FirewallRules = c.FirewallRules[:len(c.FirewallRules)-1]
 			return &SimpleResponse{Result: "success"}, nil
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(ZeroMatchesError, ruleID)
 }
 
 // ListInstances implemented in a fake way for automated tests
 func (c *FakeClient) ListInstances(page int, perPage int) (*PaginatedInstanceList, error) {
 	return &PaginatedInstanceList{
-		Items:   c.Instances,
+		Items:   slices.Clone(c.Instances),
 		Page:    page,
 		PerPage: perPage,
 		Pages:   page,
@@ -567,19 +632,12 @@ func (c *FakeClient) ListInstances(page int, perPage int) (*PaginatedInstanceLis
 
 // ListAllInstances implemented in a fake way for automated tests
 func (c *FakeClient) ListAllInstances() ([]Instance, error) {
-	return c.Instances, nil
+	return slices.Clone(c.Instances), nil
 }
 
 // FindInstance implemented in a fake way for automated tests
 func (c *FakeClient) FindInstance(search string) (*Instance, error) {
-	for _, instance := range c.Instances {
-		if strings.Contains(instance.Hostname, search) {
-			return &instance, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.Instances, search, func(i Instance) matchKind { return matchFields(search, i.Hostname, i.ID) })
 }
 
 // GetInstance implemented in a fake way for automated tests
@@ -590,8 +648,7 @@ func (c *FakeClient) GetInstance(id string) (*Instance, error) {
 		}
 	}
 
-	err := fmt.Errorf("unable to find %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseInstanceNotFoundError, id)
 }
 
 // NewInstanceConfig implemented in a fake way for automated tests
@@ -608,7 +665,7 @@ func (c *FakeClient) CreateInstance(config *InstanceConfig) (*Instance, error) {
 		Region:      config.Region,
 		TemplateID:  config.TemplateID,
 		InitialUser: config.InitialUser,
-		SSHKey:      config.SSHKeyID,
+		SSHKeyID:    config.SSHKeyID,
 		Tags:        config.Tags,
 		PublicIP:    c.generatePublicIP(),
 	}
@@ -625,7 +682,7 @@ func (c *FakeClient) SetInstanceTags(i *Instance, tags string) (*SimpleResponse,
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseInstanceNotFoundError, i.ID)
 }
 
 // UpdateInstance implemented in a fake way for automated tests
@@ -637,7 +694,7 @@ func (c *FakeClient) UpdateInstance(i *Instance) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseInstanceNotFoundError, i.ID)
 }
 
 // DeleteInstance implemented in a fake way for automated tests
@@ -650,7 +707,7 @@ func (c *FakeClient) DeleteInstance(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseInstanceNotFoundError, id)
 }
 
 // RebootInstance implemented in a fake way for automated tests
@@ -692,7 +749,7 @@ func (c *FakeClient) UpgradeInstance(id, newSize string) (*SimpleResponse, error
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseInstanceNotFoundError, id)
 }
 
 // MovePublicIPToInstance implemented in a fake way for automated tests
@@ -711,8 +768,11 @@ func (c *FakeClient) MovePublicIPToInstance(id, ipAddress string) (*SimpleRespon
 		}
 	}
 
-	if oldIndex == -1 || newIndex == -1 {
-		return &SimpleResponse{Result: "failed"}, nil
+	if newIndex == -1 {
+		return nil, notFound(DatabaseInstanceNotFoundError, id)
+	}
+	if oldIndex == -1 {
+		return nil, notFound(ZeroMatchesError, ipAddress)
 	}
 
 	c.Instances[newIndex].PublicIP = c.Instances[oldIndex].PublicIP
@@ -730,30 +790,23 @@ func (c *FakeClient) SetInstanceFirewall(id, firewallID string) (*SimpleResponse
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseInstanceNotFoundError, id)
 }
 
 // ListInstanceSizes implemented in a fake way for automated tests
 func (c *FakeClient) ListInstanceSizes() ([]InstanceSize, error) {
-	return c.InstanceSizes, nil
+	return slices.Clone(c.InstanceSizes), nil
 }
 
 // FindInstanceSizes implemented in a fake way for automated tests
 func (c *FakeClient) FindInstanceSizes(search string) (*InstanceSize, error) {
-	for _, size := range c.InstanceSizes {
-		if strings.Contains(size.Name, search) {
-			return &size, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.InstanceSizes, search, func(s InstanceSize) matchKind { return matchFields(search, s.Name) })
 }
 
 // ListKubernetesClusters implemented in a fake way for automated tests
 func (c *FakeClient) ListKubernetesClusters() (*PaginatedKubernetesClusters, error) {
 	return &PaginatedKubernetesClusters{
-		Items:   c.Clusters,
+		Items:   cloneSlice(c.Clusters, cloneCluster),
 		Page:    1,
 		PerPage: 10,
 		Pages:   1,
@@ -762,68 +815,44 @@ func (c *FakeClient) ListKubernetesClusters() (*PaginatedKubernetesClusters, err
 
 // FindKubernetesCluster implemented in a fake way for automated tests
 func (c *FakeClient) FindKubernetesCluster(search string) (*KubernetesCluster, error) {
-	for _, cluster := range c.Clusters {
-		if strings.Contains(cluster.Name, search) || cluster.ID == search {
-			return &cluster, nil
-		}
+	found, err := findOne(c.Clusters, search, func(k KubernetesCluster) matchKind {
+		return max(matchFold(search, k.Name), matchFields(search, k.ID))
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	cluster := cloneCluster(*found)
+	return &cluster, nil
 }
 
 // ListKubernetesClusterInstances implemented in a fake way for automated tests
 func (c *FakeClient) ListKubernetesClusterInstances(id string) ([]Instance, error) {
-	for _, cluster := range c.Clusters {
-		if cluster.ID == id {
-			instaces := make([]Instance, 0)
-			for _, kins := range cluster.Instances {
-				for _, instance := range c.Instances {
-					if instance.ID == kins.ID {
-						instaces = append(instaces, instance)
-					}
-				}
-			}
-			return instaces, nil
-		}
+	cluster, err := c.cluster(id)
+	if err != nil {
+		return nil, err
 	}
 
-	err := fmt.Errorf("unable to find %s, zero matches", id)
-	return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
+	instances := make([]Instance, 0)
+	for _, kins := range cluster.Instances {
+		for _, instance := range c.Instances {
+			if instance.ID == kins.ID {
+				instances = append(instances, instance)
+			}
+		}
+	}
+	return instances, nil
 }
 
 // FindKubernetesClusterInstance implemented in a fake way for automated tests
 func (c *FakeClient) FindKubernetesClusterInstance(clusterID, search string) (*Instance, error) {
 	instances, err := c.ListKubernetesClusterInstances(clusterID)
 	if err != nil {
-		return nil, decodeError(err)
+		return nil, err
 	}
 
-	exactMatch := false
-	partialMatchesCount := 0
-	result := Instance{}
-
-	for _, instance := range instances {
-		if instance.Hostname == search || instance.ID == search {
-			exactMatch = true
-			result = instance
-		} else if strings.Contains(instance.Hostname, search) || strings.Contains(instance.ID, search) {
-			if !exactMatch {
-				result = instance
-				partialMatchesCount++
-			}
-		}
-	}
-
-	if exactMatch || partialMatchesCount == 1 {
-		return &result, nil
-	} else if partialMatchesCount > 1 {
-		err := fmt.Errorf("unable to find %s because there were multiple matches", search)
-		return nil, MultipleMatchesError.wrap(err)
-	} else {
-		err := fmt.Errorf("unable to find %s, zero matches", search)
-		return nil, ZeroMatchesError.wrap(err)
-	}
+	return findOne(instances, search, func(i Instance) matchKind {
+		return max(matchFold(search, i.Hostname), matchFields(search, i.ID))
+	})
 }
 
 // NewKubernetesClusters implemented in a fake way for automated tests
@@ -840,47 +869,46 @@ func (c *FakeClient) NewKubernetesClusters(kc *KubernetesClusterConfig) (*Kubern
 		Pools:          make([]KubernetesPool, 0),
 	}
 	pool := KubernetesPool{
+		ID:        c.generateID(),
+		Count:     kc.NumTargetNodes,
+		Size:      kc.TargetNodesSize,
 		Instances: make([]KubernetesInstance, 0),
 	}
 	for i := 0; i < kc.NumTargetNodes; i++ {
-		instance := KubernetesInstance{
+		pool.Instances = append(pool.Instances, KubernetesInstance{
 			ID:       c.generateID(),
 			Hostname: fmt.Sprintf("%s_pool_%d", kc.Name, i),
-		}
-		pool.Instances = append(pool.Instances, instance)
-		cluster.Instances = append(pool.Instances, instance)
+		})
 	}
 
+	cluster.Instances = slices.Clone(pool.Instances)
 	cluster.Pools = append(cluster.Pools, pool)
 	c.Clusters = append(c.Clusters, cluster)
-	return &cluster, nil
+	created := cloneCluster(cluster)
+	return &created, nil
 }
 
 // GetKubernetesCluster implemented in a fake way for automated tests
 func (c *FakeClient) GetKubernetesCluster(id string) (*KubernetesCluster, error) {
-	for _, cluster := range c.Clusters {
-		if cluster.ID == id {
-			return &cluster, nil
-		}
+	cluster, err := c.cluster(id)
+	if err != nil {
+		return nil, err
 	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	found := cloneCluster(*cluster)
+	return &found, nil
 }
 
 // UpdateKubernetesCluster implemented in a fake way for automated tests
 func (c *FakeClient) UpdateKubernetesCluster(id string, kc *KubernetesClusterConfig) (*KubernetesCluster, error) {
-	for i, cluster := range c.Clusters {
-		if cluster.ID == id {
-			c.Clusters[i].Name = kc.Name
-			c.Clusters[i].NumTargetNode = kc.NumTargetNodes
-			c.Clusters[i].TargetNodeSize = kc.TargetNodesSize
-			return &cluster, nil
-		}
+	cluster, err := c.cluster(id)
+	if err != nil {
+		return nil, err
 	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	cluster.Name = kc.Name
+	cluster.NumTargetNode = kc.NumTargetNodes
+	cluster.TargetNodeSize = kc.TargetNodesSize
+	updated := cloneCluster(*cluster)
+	return &updated, nil
 }
 
 // ListKubernetesMarketplaceApplications implemented in a fake way for automated tests
@@ -898,7 +926,7 @@ func (c *FakeClient) DeleteKubernetesCluster(id string) (*SimpleResponse, error)
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseKubernetesClusterNotFoundError, id)
 }
 
 // RecycleKubernetesCluster implemented in a fake way for automated tests
@@ -924,15 +952,15 @@ func (c *FakeClient) GetDefaultNetwork() (*Network, error) {
 		}
 	}
 
-	err := fmt.Errorf("unable to find default network, zero matches")
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, errors.New("no default network found")
 }
 
 // NewNetwork implemented in a fake way for automated tests
 func (c *FakeClient) NewNetwork(label string) (*NetworkResult, error) {
 	network := Network{
-		ID:   c.generateID(),
-		Name: label,
+		ID:    c.generateID(),
+		Name:  label,
+		Label: label,
 	}
 	c.Networks = append(c.Networks, network)
 
@@ -964,7 +992,7 @@ func (c *FakeClient) CreateNetwork(config NetworkConfig) (*NetworkResult, error)
 		newNetwork.PhysicalInterface = config.VLanConfig.PhysicalInterface
 		newNetwork.GatewayIPv4 = config.VLanConfig.GatewayIPv4
 		newNetwork.AllocationPoolV4Start = config.VLanConfig.AllocationPoolV4Start
-		newNetwork.AllocationPoolV4Start = config.VLanConfig.AllocationPoolV4End
+		newNetwork.AllocationPoolV4End = config.VLanConfig.AllocationPoolV4End
 	}
 
 	// Append the newly created network to the networks slice
@@ -980,19 +1008,12 @@ func (c *FakeClient) CreateNetwork(config NetworkConfig) (*NetworkResult, error)
 
 // ListNetworks implemented in a fake way for automated tests
 func (c *FakeClient) ListNetworks() ([]Network, error) {
-	return c.Networks, nil
+	return slices.Clone(c.Networks), nil
 }
 
 // FindNetwork implemented in a fake way for automated tests
 func (c *FakeClient) FindNetwork(search string) (*Network, error) {
-	for _, network := range c.Networks {
-		if strings.Contains(network.Name, search) {
-			return &network, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find default network, zero matches")
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.Networks, search, func(n Network) matchKind { return matchFields(search, n.Name, n.ID, n.Label) })
 }
 
 // RenameNetwork implemented in a fake way for automated tests
@@ -1001,15 +1022,14 @@ func (c *FakeClient) RenameNetwork(label, id string) (*NetworkResult, error) {
 		if network.ID == id {
 			c.Networks[i].Label = label
 			return &NetworkResult{
-				ID:     network.ID,
-				Label:  network.Label,
+				ID:     id,
+				Label:  label,
 				Result: "success",
 			}, nil
 		}
 	}
 
-	err := fmt.Errorf("unable to find default network, zero matches")
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseNetworkNotFoundError, id)
 }
 
 // DeleteNetwork implemented in a fake way for automated tests
@@ -1022,7 +1042,7 @@ func (c *FakeClient) DeleteNetwork(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseNetworkNotFoundError, id)
 }
 
 // GetQuota implemented in a fake way for automated tests
@@ -1107,42 +1127,36 @@ func (c *FakeClient) DisconnectRegion(r *DisconnectRegionRequest) error {
 
 // ListSSHKeys implemented in a fake way for automated tests
 func (c *FakeClient) ListSSHKeys() ([]SSHKey, error) {
-	return c.SSHKeys, nil
+	return slices.Clone(c.SSHKeys), nil
 }
 
 // NewSSHKey implemented in a fake way for automated tests
 func (c *FakeClient) NewSSHKey(name string, publicKey string) (*SimpleResponse, error) {
 	sshKey := SSHKey{
-		Name:        name,
-		Fingerprint: publicKey, // This is weird, but we're just storing a value
+		ID:        c.generateID(),
+		Name:      name,
+		PublicKey: publicKey,
 	}
 	c.SSHKeys = append(c.SSHKeys, sshKey)
-	return &SimpleResponse{Result: "success"}, nil
+	return &SimpleResponse{ID: sshKey.ID, Result: "success"}, nil
 }
 
 // UpdateSSHKey implemented in a fake way for automated tests
 func (c *FakeClient) UpdateSSHKey(name string, sshKeyID string) (*SSHKey, error) {
 	for i, sshKey := range c.SSHKeys {
 		if sshKey.ID == sshKeyID {
-			c.SSHKeys[i].Name = name
+			sshKey.Name = name
+			c.SSHKeys[i] = sshKey
 			return &sshKey, nil
 		}
 	}
 
-	err := fmt.Errorf("unable to find SSH key %s, zero matches", sshKeyID)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseSSHKeyNotFoundError, sshKeyID)
 }
 
 // FindSSHKey implemented in a fake way for automated tests
 func (c *FakeClient) FindSSHKey(search string) (*SSHKey, error) {
-	for _, sshKey := range c.SSHKeys {
-		if strings.Contains(sshKey.Name, search) {
-			return &sshKey, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find SSH key %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.SSHKeys, search, func(k SSHKey) matchKind { return matchFields(search, k.Name, k.ID) })
 }
 
 // DeleteSSHKey implemented in a fake way for automated tests
@@ -1155,7 +1169,7 @@ func (c *FakeClient) DeleteSSHKey(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseSSHKeyNotFoundError, id)
 }
 
 // ListTemplates implemented in a fake way for automated tests
@@ -1229,36 +1243,28 @@ func (c *FakeClient) DeleteSSHKey(id string) (*SimpleResponse, error) {
 
 // ListDiskImages implemented in a fake way for automated tests
 func (c *FakeClient) ListDiskImages(includeCustom ...bool) ([]DiskImage, error) {
-	return c.DiskImage, nil
+	return slices.Clone(c.DiskImage), nil
 }
 
 // GetDiskImage implemented in a fake way for automated tests
 func (c *FakeClient) GetDiskImage(id string) (*DiskImage, error) {
-	for k, v := range c.DiskImage {
-		if v.ID == id {
-			return &c.DiskImage[k], nil
+	for _, image := range c.DiskImage {
+		if image.ID == id {
+			return &image, nil
 		}
 	}
 
-	err := fmt.Errorf("unable to find disk image %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseDiskImageNotFoundError, id)
 }
 
 // FindDiskImage implemented in a fake way for automated tests
 func (c *FakeClient) FindDiskImage(search string) (*DiskImage, error) {
-	for _, diskimage := range c.DiskImage {
-		if strings.Contains(diskimage.Name, search) || strings.Contains(diskimage.ID, search) {
-			return &diskimage, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find volume %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.DiskImage, search, func(d DiskImage) matchKind { return matchFields(search, d.Name, d.ID) })
 }
 
 // ListVolumes implemented in a fake way for automated tests
 func (c *FakeClient) ListVolumes() ([]Volume, error) {
-	return c.Volumes, nil
+	return slices.Clone(c.Volumes), nil
 }
 
 // GetVolume implemented in a fake way for automated tests
@@ -1269,20 +1275,12 @@ func (c *FakeClient) GetVolume(id string) (*Volume, error) {
 		}
 	}
 
-	err := fmt.Errorf("unable to get volume %s", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseVolumeNotFoundError, id)
 }
 
 // FindVolume implemented in a fake way for automated tests
 func (c *FakeClient) FindVolume(search string) (*Volume, error) {
-	for _, volume := range c.Volumes {
-		if strings.Contains(volume.Name, search) || strings.Contains(volume.ID, search) {
-			return &volume, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find volume %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.Volumes, search, func(v Volume) matchKind { return matchFields(search, v.Name, v.ID) })
 }
 
 // NewVolume implemented in a fake way for automated tests
@@ -1311,8 +1309,7 @@ func (c *FakeClient) ResizeVolume(id string, size int) (*SimpleResponse, error) 
 		}
 	}
 
-	err := fmt.Errorf("unable to find volume %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseVolumeNotFoundError, id)
 }
 
 // AttachVolume implemented in a fake way for automated tests
@@ -1325,8 +1322,7 @@ func (c *FakeClient) AttachVolume(id string, cfg VolumeAttachConfig) (*SimpleRes
 		}
 	}
 
-	err := fmt.Errorf("unable to find volume %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseVolumeNotFoundError, id)
 }
 
 // DetachVolume implemented in a fake way for automated tests
@@ -1339,8 +1335,7 @@ func (c *FakeClient) DetachVolume(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	err := fmt.Errorf("unable to find volume %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseVolumeNotFoundError, id)
 }
 
 // DeleteVolume implemented in a fake way for automated tests
@@ -1353,7 +1348,7 @@ func (c *FakeClient) DeleteVolume(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseVolumeNotFoundError, id)
 }
 
 // GetVolumeSnapshotByVolumeID implemented in a fake way for automated tests
@@ -1395,12 +1390,8 @@ func (c *FakeClient) CreateVolumeSnapshot(volumeID string, config *VolumeSnapsho
 
 // DeleteVolumeAndAllSnapshot implemented in a fake way for automated tests
 func (c *FakeClient) DeleteVolumeAndAllSnapshot(volumeID string) (*SimpleResponse, error) {
-	for i, volume := range c.Volumes {
-		if volume.ID == volumeID {
-			c.Volumes[len(c.Volumes)-1], c.Volumes[i] = c.Volumes[i], c.Volumes[len(c.Volumes)-1]
-			c.Volumes = c.Volumes[:len(c.Volumes)-1]
-			break
-		}
+	if _, err := c.DeleteVolume(volumeID); err != nil {
+		return nil, err
 	}
 
 	for i := 0; i < len(c.VolumeSnapshots); i++ {
@@ -1415,7 +1406,7 @@ func (c *FakeClient) DeleteVolumeAndAllSnapshot(volumeID string) (*SimpleRespons
 
 // ListVolumeSnapshots implemented in a fake way for automated tests
 func (c *FakeClient) ListVolumeSnapshots() ([]VolumeSnapshot, error) {
-	return c.VolumeSnapshots, nil
+	return slices.Clone(c.VolumeSnapshots), nil
 }
 
 // GetVolumeSnapshot implemented in a fake way for automated tests
@@ -1440,7 +1431,7 @@ func (c *FakeClient) DeleteVolumeSnapshot(snapshotID string) (*SimpleResponse, e
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(ZeroMatchesError, snapshotID)
 }
 
 // CreateWebhook implemented in a fake way for automated tests
@@ -1458,35 +1449,27 @@ func (c *FakeClient) CreateWebhook(r *WebhookConfig) (*Webhook, error) {
 
 // ListWebhooks implemented in a fake way for automated tests
 func (c *FakeClient) ListWebhooks() ([]Webhook, error) {
-	return c.Webhooks, nil
+	return slices.Clone(c.Webhooks), nil
 }
 
 // FindWebhook implemented in a fake way for automated tests
 func (c *FakeClient) FindWebhook(search string) (*Webhook, error) {
-	for _, webhook := range c.Webhooks {
-		if strings.Contains(webhook.Secret, search) || strings.Contains(webhook.URL, search) {
-			return &webhook, nil
-		}
-	}
-
-	err := fmt.Errorf("unable to find %s, zero matches", search)
-	return nil, ZeroMatchesError.wrap(err)
+	return findOne(c.Webhooks, search, func(w Webhook) matchKind { return matchFields(search, w.URL, w.ID) })
 }
 
 // UpdateWebhook implemented in a fake way for automated tests
 func (c *FakeClient) UpdateWebhook(id string, r *WebhookConfig) (*Webhook, error) {
 	for i, webhook := range c.Webhooks {
 		if webhook.ID == id {
-			c.Webhooks[i].Events = r.Events
-			c.Webhooks[i].Secret = r.Secret
-			c.Webhooks[i].URL = r.URL
-
+			webhook.Events = r.Events
+			webhook.Secret = r.Secret
+			webhook.URL = r.URL
+			c.Webhooks[i] = webhook
 			return &webhook, nil
 		}
 	}
 
-	err := fmt.Errorf("unable to find %s, zero matches", id)
-	return nil, ZeroMatchesError.wrap(err)
+	return nil, notFound(DatabaseWebhookNotFoundError, id)
 }
 
 // DeleteWebhook implemented in a fake way for automated tests
@@ -1499,7 +1482,7 @@ func (c *FakeClient) DeleteWebhook(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseWebhookNotFoundError, id)
 }
 
 // ListPermissions implemented in a fake way for automated tests
@@ -1546,12 +1529,12 @@ func (c *FakeClient) AddAccountToOrganisation(accountID string) ([]Account, erro
 
 // ListAccountsInOrganisation implemented in a fake way for automated tests
 func (c *FakeClient) ListAccountsInOrganisation() ([]Account, error) {
-	return c.OrganisationAccounts, nil
+	return slices.Clone(c.OrganisationAccounts), nil
 }
 
 // ListRoles implemented in a fake way for automated tests
 func (c *FakeClient) ListRoles() ([]Role, error) {
-	return c.OrganisationRoles, nil
+	return slices.Clone(c.OrganisationRoles), nil
 }
 
 // CreateRole implemented in a fake way for automated tests
@@ -1575,12 +1558,12 @@ func (c *FakeClient) DeleteRole(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, fmt.Errorf("unable to find that role")
+	return nil, notFound(ZeroMatchesError, id)
 }
 
 // ListTeams implemented in a fake way for automated tests
 func (c *FakeClient) ListTeams() ([]Team, error) {
-	return c.OrganisationTeams, nil
+	return slices.Clone(c.OrganisationTeams), nil
 }
 
 // CreateTeam implemented in a fake way for automated tests
@@ -1597,14 +1580,15 @@ func (c *FakeClient) CreateTeam(name string) (*Team, error) {
 
 // RenameTeam implemented in a fake way for automated tests
 func (c *FakeClient) RenameTeam(teamID, name string) (*Team, error) {
-	for _, team := range c.OrganisationTeams {
+	for i, team := range c.OrganisationTeams {
 		if team.ID == teamID {
 			team.Name = name
+			c.OrganisationTeams[i] = team
 			return &team, nil
 		}
 	}
 
-	return nil, fmt.Errorf("unable to find that role")
+	return nil, notFound(DatabaseTeamNotFoundError, teamID)
 }
 
 // DeleteTeam implemented in a fake way for automated tests
@@ -1617,16 +1601,19 @@ func (c *FakeClient) DeleteTeam(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failure"}, fmt.Errorf("unable to find that team")
+	return nil, notFound(DatabaseTeamNotFoundError, id)
 }
 
 // ListTeamMembers implemented in a fake way for automated tests
 func (c *FakeClient) ListTeamMembers(teamID string) ([]TeamMember, error) {
-	return c.OrganisationTeamMembers[teamID], nil
+	return slices.Clone(c.OrganisationTeamMembers[teamID]), nil
 }
 
 // AddTeamMember implemented in a fake way for automated tests
 func (c *FakeClient) AddTeamMember(teamID, userID, permissions, roles string) ([]TeamMember, error) {
+	if c.OrganisationTeamMembers == nil {
+		c.OrganisationTeamMembers = map[string][]TeamMember{}
+	}
 	c.OrganisationTeamMembers[teamID] = append(c.OrganisationTeamMembers[teamID], TeamMember{
 		ID:          c.generateID(),
 		TeamID:      teamID,
@@ -1642,15 +1629,17 @@ func (c *FakeClient) AddTeamMember(teamID, userID, permissions, roles string) ([
 
 // UpdateTeamMember implemented in a fake way for automated tests
 func (c *FakeClient) UpdateTeamMember(teamID, teamMemberID, permissions, roles string) (*TeamMember, error) {
-	for _, teamMember := range c.OrganisationTeamMembers[teamID] {
+	members := c.OrganisationTeamMembers[teamID]
+	for i, teamMember := range members {
 		if teamMember.ID == teamMemberID {
 			teamMember.Permissions = permissions
 			teamMember.Roles = roles
+			members[i] = teamMember
 			return &teamMember, nil
 		}
 	}
 
-	return nil, fmt.Errorf("unable to find that role")
+	return nil, notFound(ZeroMatchesError, teamMemberID)
 }
 
 // RemoveTeamMember implemented in a fake way for automated tests
@@ -1663,12 +1652,12 @@ func (c *FakeClient) RemoveTeamMember(teamID, teamMemberID string) (*SimpleRespo
 		}
 	}
 
-	return &SimpleResponse{Result: "failure"}, fmt.Errorf("unable to find that team member")
+	return nil, notFound(ZeroMatchesError, teamMemberID)
 }
 
 // ListLoadBalancers implemented in a fake way for automated tests
 func (c *FakeClient) ListLoadBalancers() ([]LoadBalancer, error) {
-	return c.LoadBalancers, nil
+	return slices.Clone(c.LoadBalancers), nil
 }
 
 // GetLoadBalancer implemented in a fake way for automated tests
@@ -1685,31 +1674,7 @@ func (c *FakeClient) GetLoadBalancer(id string) (*LoadBalancer, error) {
 
 // FindLoadBalancer implemented in a fake way for automated tests
 func (c *FakeClient) FindLoadBalancer(search string) (*LoadBalancer, error) {
-	exactMatch := false
-	partialMatchesCount := 0
-	result := LoadBalancer{}
-
-	for _, lb := range c.LoadBalancers {
-		if lb.ID == search || lb.Name == search {
-			exactMatch = true
-			result = lb
-		} else if strings.Contains(lb.Name, search) || strings.Contains(lb.ID, search) {
-			if !exactMatch {
-				result = lb
-				partialMatchesCount++
-			}
-		}
-	}
-
-	if exactMatch || partialMatchesCount == 1 {
-		return &result, nil
-	} else if partialMatchesCount > 1 {
-		err := fmt.Errorf("unable to find %s because there were multiple matches", search)
-		return nil, MultipleMatchesError.wrap(err)
-	} else {
-		err := fmt.Errorf("unable to find %s, zero matches", search)
-		return nil, ZeroMatchesError.wrap(err)
-	}
+	return findOne(c.LoadBalancers, search, func(lb LoadBalancer) matchKind { return matchFields(search, lb.Name, lb.ID) })
 }
 
 // CreateLoadBalancer implemented in a fake way for automated tests
@@ -1736,17 +1701,7 @@ func (c *FakeClient) CreateLoadBalancer(r *LoadBalancerConfig) (*LoadBalancer, e
 		loadbalancer.ExternalTrafficPolicy = "Cluster"
 	}
 
-	backends := make([]LoadBalancerBackend, 0)
-	for _, b := range r.Backends {
-		backend := LoadBalancerBackend{
-			IP:         b.IP,
-			Protocol:   b.Protocol,
-			SourcePort: b.SourcePort,
-			TargetPort: b.TargetPort,
-		}
-		backends = append(backends, backend)
-	}
-	loadbalancer.Backends = backends
+	loadbalancer.Backends = loadBalancerBackends(r.Backends)
 	loadbalancer.PublicIP = c.generatePublicIP()
 	loadbalancer.State = "available"
 
@@ -1756,33 +1711,54 @@ func (c *FakeClient) CreateLoadBalancer(r *LoadBalancerConfig) (*LoadBalancer, e
 
 // UpdateLoadBalancer implemented in a fake way for automated tests
 func (c *FakeClient) UpdateLoadBalancer(id string, r *LoadBalancerUpdateConfig) (*LoadBalancer, error) {
-	for _, lb := range c.LoadBalancers {
+	for i, lb := range c.LoadBalancers {
 		if lb.ID == id {
-			lb.Name = r.Name
-			lb.Algorithm = r.Algorithm
-			lb.EnableProxyProtocol = r.EnableProxyProtocol
-			lb.ExternalTrafficPolicy = r.ExternalTrafficPolicy
-			lb.SessionAffinity = r.SessionAffinity
-			lb.SessionAffinityConfigTimeout = r.SessionAffinityConfigTimeout
-
-			backends := make([]LoadBalancerBackend, len(r.Backends))
-			for i, b := range r.Backends {
-				backends[i].IP = b.IP
-				backends[i].Protocol = b.Protocol
-				backends[i].SourcePort = b.SourcePort
-				backends[i].TargetPort = b.TargetPort
+			// Fields left unset in the request keep their current value.
+			if r.Name != "" {
+				lb.Name = r.Name
+			}
+			if r.Algorithm != "" {
+				lb.Algorithm = r.Algorithm
+			}
+			if r.EnableProxyProtocol != "" {
+				lb.EnableProxyProtocol = r.EnableProxyProtocol
+			}
+			if r.ExternalTrafficPolicy != "" {
+				lb.ExternalTrafficPolicy = r.ExternalTrafficPolicy
+			}
+			if r.SessionAffinity != "" {
+				lb.SessionAffinity = r.SessionAffinity
+			}
+			if r.SessionAffinityConfigTimeout != 0 {
+				lb.SessionAffinityConfigTimeout = r.SessionAffinityConfigTimeout
+			}
+			if r.FirewallID != "" {
+				lb.FirewallID = r.FirewallID
+			}
+			if r.Backends != nil {
+				lb.Backends = loadBalancerBackends(r.Backends)
 			}
 
-			if r.ExternalTrafficPolicy == "" {
-				lb.ExternalTrafficPolicy = "Cluster"
-			}
-
+			c.LoadBalancers[i] = lb
 			return &lb, nil
 		}
 	}
 
 	err := fmt.Errorf("unable to find load balancer %s", id)
 	return nil, DatabaseLoadBalancerNotFoundError.wrap(err)
+}
+
+func loadBalancerBackends(configs []LoadBalancerBackendConfig) []LoadBalancerBackend {
+	backends := make([]LoadBalancerBackend, 0, len(configs))
+	for _, b := range configs {
+		backends = append(backends, LoadBalancerBackend{
+			IP:         b.IP,
+			Protocol:   b.Protocol,
+			SourcePort: b.SourcePort,
+			TargetPort: b.TargetPort,
+		})
+	}
+	return backends
 }
 
 // DeleteLoadBalancer implemented in a fake way for automated tests
@@ -1795,246 +1771,232 @@ func (c *FakeClient) DeleteLoadBalancer(id string) (*SimpleResponse, error) {
 		}
 	}
 
-	return &SimpleResponse{Result: "failed"}, nil
+	return nil, notFound(DatabaseLoadBalancerNotFoundError, id)
 }
 
 // ListKubernetesClusterPools implemented in a fake way for automated tests
 func (c *FakeClient) ListKubernetesClusterPools(cid string) ([]KubernetesPool, error) {
-	pools := []KubernetesPool{}
-	found := false
-
-	for _, cs := range c.Clusters {
-		if cs.ID == cid {
-			found = true
-			pools = cs.Pools
-			break
-		}
+	cluster, err := c.cluster(cid)
+	if err != nil {
+		return nil, err
 	}
-
-	if found {
-		return pools, nil
-	}
-
-	err := fmt.Errorf("unable to get kubernetes cluster %s", cid)
-	return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
+	return cloneSlice(cluster.Pools, clonePool), nil
 }
 
 // GetKubernetesClusterPool implemented in a fake way for automated tests
 func (c *FakeClient) GetKubernetesClusterPool(cid, pid string) (*KubernetesPool, error) {
-	pool := &KubernetesPool{}
-	clusterFound := false
-	poolFound := false
-
-	for _, cs := range c.Clusters {
-		if cs.ID == cid {
-			clusterFound = true
-			for _, p := range cs.Pools {
-				if p.ID == pid {
-					poolFound = true
-					pool = &p
-					break
-				}
-			}
-		}
+	pool, err := c.pool(cid, pid)
+	if err != nil {
+		return nil, err
 	}
-
-	if !clusterFound {
-		err := fmt.Errorf("unable to get kubernetes cluster %s", cid)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
-	}
-
-	if !poolFound {
-		err := fmt.Errorf("unable to get kubernetes pool %s", pid)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
-	}
-
-	return pool, nil
+	found := clonePool(*pool)
+	return &found, nil
 }
 
 // FindKubernetesClusterPool implemented in a fake way for automated tests
 func (c *FakeClient) FindKubernetesClusterPool(cid, search string) (*KubernetesPool, error) {
-	pool := &KubernetesPool{}
-	clusterFound := false
-	poolFound := false
-
-	for _, cs := range c.Clusters {
-		if cs.ID == cid {
-			clusterFound = true
-			for _, p := range cs.Pools {
-				if p.ID == search || strings.Contains(p.ID, search) {
-					poolFound = true
-					pool = &p
-					break
-				}
-			}
-		}
+	cluster, err := c.cluster(cid)
+	if err != nil {
+		return nil, err
 	}
-
-	if !clusterFound {
-		err := fmt.Errorf("unable to get kubernetes cluster %s", cid)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
+	found, err := findOne(cluster.Pools, search, func(p KubernetesPool) matchKind { return matchFields(search, p.ID) })
+	if err != nil {
+		return nil, err
 	}
-
-	if !poolFound {
-		err := fmt.Errorf("unable to get kubernetes pool %s", search)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
-	}
-
-	return pool, nil
+	pool := clonePool(*found)
+	return &pool, nil
 }
 
 // DeleteKubernetesClusterPoolInstance implemented in a fake way for automated tests
 func (c *FakeClient) DeleteKubernetesClusterPoolInstance(cid, pid, id string) (*SimpleResponse, error) {
-	clusterFound := false
-	poolFound := false
-	instanceFound := false
-
-	for ci, cs := range c.Clusters {
-		if cs.ID == cid {
-			clusterFound = true
-			for pi, p := range cs.Pools {
-				if p.ID == pid {
-					poolFound = true
-					for i, in := range p.Instances {
-						if in.ID == id {
-							instanceFound = true
-							p.Instances = append(p.Instances[:i], p.Instances[i+1:]...)
-
-							instanceNames := []string{}
-							for _, in := range p.Instances {
-								instanceNames = append(instanceNames, in.Hostname)
-							}
-							p.InstanceNames = instanceNames
-							c.Clusters[ci].Pools[pi] = p
-							break
-						}
-					}
-				}
-			}
-		}
+	pool, err := c.pool(cid, pid)
+	if err != nil {
+		return nil, err
 	}
 
-	if !clusterFound {
-		err := fmt.Errorf("unable to get kubernetes cluster %s", cid)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
+	i := slices.IndexFunc(pool.Instances, func(in KubernetesInstance) bool { return in.ID == id })
+	if i == -1 {
+		return nil, notFound(DatabaseClusterPoolInstanceNotFoundError, id)
+	}
+	pool.Instances = slices.Delete(pool.Instances, i, i+1)
+
+	pool.InstanceNames = make([]string, 0, len(pool.Instances))
+	for _, in := range pool.Instances {
+		pool.InstanceNames = append(pool.InstanceNames, in.Hostname)
 	}
 
-	if !poolFound {
-		err := fmt.Errorf("unable to get kubernetes pool %s", pid)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
-	}
-
-	if !instanceFound {
-		err := fmt.Errorf("unable to get kubernetes pool instance %s", id)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
-	}
-
-	return &SimpleResponse{
-		Result: "success",
-	}, nil
+	return &SimpleResponse{Result: "success"}, nil
 }
 
 // UpdateKubernetesClusterPool implemented in a fake way for automated tests
 func (c *FakeClient) UpdateKubernetesClusterPool(cid, pid string, config *KubernetesClusterPoolUpdateConfig) (*KubernetesPool, error) {
-	clusterFound := false
-	poolFound := false
-
-	pool := KubernetesPool{}
-	for _, cs := range c.Clusters {
-		if cs.ID == cid {
-			clusterFound = true
-			for _, p := range cs.Pools {
-				if p.ID == pid {
-					poolFound = true
-					p.Count = *config.Count
-					pool = p
-				}
-			}
-		}
+	pool, err := c.pool(cid, pid)
+	if err != nil {
+		return nil, err
 	}
 
-	if !clusterFound {
-		err := fmt.Errorf("unable to get kubernetes cluster %s", cid)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
+	// Fields left unset in the request keep their current value.
+	if config.Count != nil {
+		pool.Count = *config.Count
+	}
+	if config.Size != "" {
+		pool.Size = config.Size
+	}
+	if config.Labels != nil {
+		pool.Labels = config.Labels
+	}
+	if config.Taints != nil {
+		pool.Taints = config.Taints
 	}
 
-	if !poolFound {
-		err := fmt.Errorf("unable to get kubernetes pool %s", pid)
-		return nil, DatabaseKubernetesClusterNotFoundError.wrap(err)
-	}
-
-	return &pool, nil
+	updated := clonePool(*pool)
+	return &updated, nil
 }
 
-// ListIPs returns a list of fake IPs
+// cloneSlice returns a copy of items with each item copied by clone.
+func cloneSlice[T any](items []T, clone func(T) T) []T {
+	if items == nil {
+		return nil
+	}
+	cloned := make([]T, len(items))
+	for i, item := range items {
+		cloned[i] = clone(item)
+	}
+	return cloned
+}
+
+// cloneCluster copies k so that changes to the copy, including its pools and
+// instances, don't reach the fake's stored cluster.
+func cloneCluster(k KubernetesCluster) KubernetesCluster {
+	k.Tags = slices.Clone(k.Tags)
+	k.Instances = cloneSlice(k.Instances, cloneKubernetesInstance)
+	k.Pools = cloneSlice(k.Pools, clonePool)
+	k.RequiredPools = slices.Clone(k.RequiredPools)
+	k.InstalledApplications = slices.Clone(k.InstalledApplications)
+	k.Conditions = slices.Clone(k.Conditions)
+	return k
+}
+
+// clonePool copies p so that changes to the copy don't reach the fake's stored pool.
+func clonePool(p KubernetesPool) KubernetesPool {
+	p.InstanceNames = slices.Clone(p.InstanceNames)
+	p.Instances = cloneSlice(p.Instances, cloneKubernetesInstance)
+	p.Labels = maps.Clone(p.Labels)
+	p.Annotations = maps.Clone(p.Annotations)
+	p.Taints = slices.Clone(p.Taints)
+	return p
+}
+
+func cloneKubernetesInstance(i KubernetesInstance) KubernetesInstance {
+	i.Tags = slices.Clone(i.Tags)
+	return i
+}
+
+// cluster returns the stored cluster with the given ID, for in-place updates.
+func (c *FakeClient) cluster(id string) (*KubernetesCluster, error) {
+	i := slices.IndexFunc(c.Clusters, func(k KubernetesCluster) bool { return k.ID == id })
+	if i == -1 {
+		return nil, notFound(DatabaseKubernetesClusterNotFoundError, id)
+	}
+	return &c.Clusters[i], nil
+}
+
+// pool returns the stored pool pid of cluster cid, for in-place updates.
+func (c *FakeClient) pool(cid, pid string) (*KubernetesPool, error) {
+	cluster, err := c.cluster(cid)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(cluster.Pools, func(p KubernetesPool) bool { return p.ID == pid })
+	if i == -1 {
+		return nil, notFound(DatabaseClusterPoolNotFoundError, pid)
+	}
+	return &cluster.Pools[i], nil
+}
+
+// ListIPs implemented in a fake way for automated tests
 func (c *FakeClient) ListIPs() (*PaginatedIPs, error) {
-	return &PaginatedIPs{
-		Page:    1,
-		PerPage: 20,
-		Pages:   100,
-		Items: []IP{
-			{
-				ID:   c.generateID(),
-				Name: "test-ip",
-				IP:   c.generatePublicIP(),
-			},
-		},
-	}, nil
+	return &PaginatedIPs{Page: 1, Pages: 1, PerPage: len(c.IP), Items: slices.Clone(c.IP)}, nil
 }
 
-// GetIP returns a fake IP
+// GetIP implemented in a fake way for automated tests
 func (c *FakeClient) GetIP(id string) (*IP, error) {
-	return &IP{
-		ID:   c.generateID(),
-		Name: "test-ip",
-		IP:   c.generatePublicIP(),
-	}, nil
+	ip, err := c.ip(id)
+	if err != nil {
+		return nil, err
+	}
+	found := *ip
+	return &found, nil
 }
 
-// FindIP finds a fake IP
+// FindIP implemented in a fake way for automated tests
 func (c *FakeClient) FindIP(search string) (*IP, error) {
-	return &IP{
-		ID:   c.generateID(),
-		Name: "test-ip",
-		IP:   c.generatePublicIP(),
-	}, nil
+	return findOne(c.IP, search, func(ip IP) matchKind { return matchFields(search, ip.IP, ip.Name, ip.ID) })
 }
 
-// NewIP creates a fake IP
+// NewIP implemented in a fake way for automated tests
 func (c *FakeClient) NewIP(v *CreateIPRequest) (*IP, error) {
-	return &IP{
-		ID:   c.generateID(),
-		Name: "test-ip",
-		IP:   c.generatePublicIP(),
-	}, nil
-}
-
-// UpdateIP updates a fake IP
-func (c *FakeClient) UpdateIP(id string, v *UpdateIPRequest) (*IP, error) {
-	return &IP{
+	ip := IP{
 		ID:   c.generateID(),
 		Name: v.Name,
 		IP:   c.generatePublicIP(),
-	}, nil
+	}
+	if ip.Name == "" {
+		ip.Name = ip.IP
+	}
+	c.IP = append(c.IP, ip)
+	return &ip, nil
 }
 
-// DeleteIP deletes a fake IP
+// UpdateIP implemented in a fake way for automated tests
+func (c *FakeClient) UpdateIP(id string, v *UpdateIPRequest) (*IP, error) {
+	ip, err := c.ip(id)
+	if err != nil {
+		return nil, err
+	}
+	ip.Name = v.Name
+	updated := *ip
+	return &updated, nil
+}
+
+// DeleteIP implemented in a fake way for automated tests
 func (c *FakeClient) DeleteIP(id string) (*SimpleResponse, error) {
-	return &SimpleResponse{
-		Result: "success",
-	}, nil
+	i := slices.IndexFunc(c.IP, func(ip IP) bool { return ip.ID == id })
+	if i == -1 {
+		return nil, notFound(ZeroMatchesError, id)
+	}
+	c.IP = slices.Delete(c.IP, i, i+1)
+	return &SimpleResponse{Result: "success"}, nil
 }
 
-// AssignIP assigns a fake IP
+// AssignIP implemented in a fake way for automated tests
 func (c *FakeClient) AssignIP(id, resourceID, resourceType, region string) (*SimpleResponse, error) {
-	return &SimpleResponse{
-		Result: "success",
-	}, nil
+	if resourceID == "" || resourceType == "" {
+		return nil, fmt.Errorf("resource ID and type are required")
+	}
+	ip, err := c.ip(id)
+	if err != nil {
+		return nil, err
+	}
+	ip.AssignedTo = AssignedTo{ID: resourceID, Type: resourceType}
+	return &SimpleResponse{Result: "success"}, nil
 }
 
-// UnassignIP unassigns a fake IP
+// UnassignIP implemented in a fake way for automated tests
 func (c *FakeClient) UnassignIP(id, region string) (*SimpleResponse, error) {
-	return &SimpleResponse{
-		Result: "success",
-	}, nil
+	ip, err := c.ip(id)
+	if err != nil {
+		return nil, err
+	}
+	ip.AssignedTo = AssignedTo{}
+	return &SimpleResponse{Result: "success"}, nil
+}
+
+// ip returns the stored reserved IP with the given ID, for in-place updates.
+func (c *FakeClient) ip(id string) (*IP, error) {
+	i := slices.IndexFunc(c.IP, func(ip IP) bool { return ip.ID == id })
+	if i == -1 {
+		return nil, notFound(ZeroMatchesError, id)
+	}
+	return &c.IP[i], nil
 }
