@@ -451,7 +451,7 @@ func netFirewallRuleConfig() *FirewallRuleConfig {
 // netFirewallRuleConfigBody includes the region the client fills in.
 const netFirewallRuleConfigBody = `{"firewall_id":"fw-1","region":"TEST","protocol":"tcp","start_port":"80","end_port":"80","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow","label":"http","ports":"80"}`
 
-const netFindRulesJSON = `[{"id":"rule-aaa111"},{"id":"rule-bbb2229"},{"id":"rule-bbb222"}]`
+const netFindRulesJSON = `[{"id":"rule-aaa111"},{"id":"rule-bbb2229"},{"id":"rule-bbb2228"},{"id":"rule-bbb222"}]`
 
 var netFindRuleCases = []netFindCase{
 	{search: "rule-bbb222", wantID: "rule-bbb222"},

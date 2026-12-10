@@ -257,24 +257,25 @@ func areDefaultRules(rules []FirewallRule, defaultRules []FirewallRule) bool {
 // findFirewallRule returns the rule whose ID is search, or else the only rule
 // whose ID contains search.
 func findFirewallRule(rules []FirewallRule, search string) (*FirewallRule, error) {
-	found := -1
+	found, partialMatches := -1, 0
 	for i, rule := range rules {
 		if rule.ID == search {
 			return &rules[i], nil
 		}
 		if strings.Contains(rule.ID, search) {
-			if found != -1 {
-				err := fmt.Errorf("unable to find %s because there were multiple matches", search)
-				return nil, MultipleMatchesError.wrap(err)
-			}
 			found = i
+			partialMatches++
 		}
 	}
 
-	if found == -1 {
+	switch partialMatches {
+	case 0:
 		err := fmt.Errorf("unable to find %s, zero matches", search)
 		return nil, ZeroMatchesError.wrap(err)
+	case 1:
+		return &rules[found], nil
+	default:
+		err := fmt.Errorf("unable to find %s because there were multiple matches", search)
+		return nil, MultipleMatchesError.wrap(err)
 	}
-
-	return &rules[found], nil
 }
