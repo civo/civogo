@@ -143,7 +143,7 @@ var (
 	DatabaseQuotaUpdateError     = constError("DatabaseQuotaUpdateError")
 	QuotaLimitReachedError       = constError("QuotaLimitReachedError")
 	DatabaseServiceNotFoundError = constError("DatabaseServiceNotFoundError")
-	DatabaseSizeNotFoundError    = constError("DatabaseServiceNotFoundError")
+	DatabaseSizeNotFoundError    = constError("DatabaseSizeNotFoundError")
 	DatabaseSizesListError       = constError("DatabaseSizesListError")
 
 	DatabaseSnapshotCannotDeleteInUseError      = constError("DatabaseSnapshotCannotDeleteInUseError")
@@ -369,10 +369,10 @@ func decodeError(err error) error {
 			return AuthenticationError.wrap(err)
 		}
 
-		if _, ok := response["reason"]; ok {
-			msg.WriteString(response["reason"].(string))
-			if _, ok := response["details"]; ok {
-				msg.WriteString(", " + response["details"].(string))
+		if reason, ok := response["reason"].(string); ok {
+			msg.WriteString(reason)
+			if details, ok := response["details"].(string); ok {
+				msg.WriteString(", " + details)
 			}
 		}
 

@@ -17,7 +17,7 @@ type VolumeType struct {
 func (c *Client) ListVolumeTypes() ([]VolumeType, error) {
 	resp, err := c.SendGetRequest("/v2/volumetypes")
 	if err != nil {
-		return nil, err
+		return nil, decodeError(err)
 	}
 
 	volumeTypes := make([]VolumeType, 0)

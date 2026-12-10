@@ -292,6 +292,24 @@ func TestDecodeErrorHTTPResponses(t *testing.T) {
 			msg:  "no such network",
 		},
 		{
+			name: "reason that is not a string",
+			body: `{"code":"database_network_not_found","reason":5}`,
+			want: DatabaseNetworkNotFoundError,
+			msg:  "",
+		},
+		{
+			name: "null reason and details",
+			body: `{"code":"database_network_not_found","reason":null,"details":null}`,
+			want: DatabaseNetworkNotFoundError,
+			msg:  "",
+		},
+		{
+			name: "details that are not a string",
+			body: `{"code":"database_network_not_found","reason":"no such network","details":{"id":"n1"}}`,
+			want: DatabaseNetworkNotFoundError,
+			msg:  "no such network",
+		},
+		{
 			name: "requires authentication",
 			body: `{"result":"requires_authentication"}`,
 			want: AuthenticationError,
@@ -436,5 +454,11 @@ func TestDecodeGatewayErrorMapping(t *testing.T) {
 			err := decodeError(HTTPError{Code: 400, Status: "400 Bad Request", Reason: body})
 			assertDecodedError(t, err, tt.want, tt.msg)
 		})
+	}
+}
+
+func TestDatabaseSizeAndServiceNotFoundAreDistinct(t *testing.T) {
+	if errors.Is(DatabaseSizeNotFoundError, DatabaseServiceNotFoundError) {
+		t.Errorf("%v matches %v", DatabaseSizeNotFoundError, DatabaseServiceNotFoundError)
 	}
 }

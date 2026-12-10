@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -56,8 +57,8 @@ func TestListVolumeTypesRequest(t *testing.T) {
 
 func TestListVolumeTypesErrors(t *testing.T) {
 	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/volumetypes", Status: 500, Response: `{"status":500}`})
-	if _, err := client.ListVolumeTypes(); err == nil {
-		t.Error("expected an API error")
+	if _, err := client.ListVolumeTypes(); !errors.Is(err, InternalServerError) {
+		t.Errorf("got error %v, want %v", err, InternalServerError)
 	}
 
 	client = newTestClient(t, apiCall{Method: "GET", Path: "/v2/volumetypes", Response: `not json`})
