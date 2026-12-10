@@ -278,6 +278,15 @@ var (
 	DatabaseTemplateSaveFailedError              = constError("DatabaseTemplateSaveFailedError")
 	KubernetesClusterInvalidNameError            = constError("KubernetesClusterInvalidNameError")
 
+	// Filestore Error
+	FilestoreNotFoundError           = constError("FilestoreNotFoundError")
+	FilestoreInvalidParameterError   = constError("FilestoreInvalidParameterError")
+	FilestoreAlreadyExistsError      = constError("FilestoreAlreadyExistsError")
+	FilestoreConflictError           = constError("FilestoreConflictError")
+	FilestoreServiceUnavailableError = constError("FilestoreServiceUnavailableError")
+	FilestoreServiceTimeoutError     = constError("FilestoreServiceTimeoutError")
+	FilestoreInternalError           = constError("FilestoreInternalError")
+
 	AccountNotEnabledIncCardError     = constError("AccountNotEnabledIncCardError")
 	AccountNotEnabledWithoutCardError = constError("AccountNotEnabledWithoutCardError")
 
@@ -1068,6 +1077,27 @@ func decodeError(err error) error {
 		case "kubernetes_cluster_invalid_name":
 			err := errors.New(msg.String())
 			return KubernetesClusterInvalidNameError.wrap(err)
+		case "filestore_not_found":
+			err := errors.New(msg.String())
+			return FilestoreNotFoundError.wrap(err)
+		case "filestore_invalid_parameter":
+			err := errors.New(msg.String())
+			return FilestoreInvalidParameterError.wrap(err)
+		case "filestore_already_exists":
+			err := errors.New(msg.String())
+			return FilestoreAlreadyExistsError.wrap(err)
+		case "filestore_conflict":
+			err := errors.New(msg.String())
+			return FilestoreConflictError.wrap(err)
+		case "filestore_service_unavailable":
+			err := errors.New(msg.String())
+			return FilestoreServiceUnavailableError.wrap(err)
+		case "filestore_service_timeout":
+			err := errors.New(msg.String())
+			return FilestoreServiceTimeoutError.wrap(err)
+		case "filestore_internal_error":
+			err := errors.New(msg.String())
+			return FilestoreInternalError.wrap(err)
 		default:
 			err := fmt.Errorf("unknown error response - status: %s, code: %d, reason: %s", errorData.Status, errorData.Code, errorData.Reason)
 			return CommonError.wrap(err)

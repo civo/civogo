@@ -256,6 +256,13 @@ func TestDecodeErrorMapsAPICodes(t *testing.T) {
 		{"database_template_exists", DatabaseTemplateExistsError},
 		{"database_template_save_failed", DatabaseTemplateSaveFailedError},
 		{"kubernetes_cluster_invalid_name", KubernetesClusterInvalidNameError},
+		{"filestore_not_found", FilestoreNotFoundError},
+		{"filestore_invalid_parameter", FilestoreInvalidParameterError},
+		{"filestore_already_exists", FilestoreAlreadyExistsError},
+		{"filestore_conflict", FilestoreConflictError},
+		{"filestore_service_unavailable", FilestoreServiceUnavailableError},
+		{"filestore_service_timeout", FilestoreServiceTimeoutError},
+		{"filestore_internal_error", FilestoreInternalError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.code, func(t *testing.T) {

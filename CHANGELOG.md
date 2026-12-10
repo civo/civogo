@@ -2,6 +2,8 @@
 Unreleased
 =============
 
+* Add the v2 filestore, share and network connection APIs (`ListFilestores`,
+  `NewFilestoreShare`, `ConnectFilestoreNetwork` and related methods).
 * **Behaviour change**: IDs and other values in request paths are now
   percent-encoded. Callers that already encode their IDs will have them
   encoded twice, and the API will answer 404.
