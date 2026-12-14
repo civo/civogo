@@ -20,6 +20,9 @@ var (
 	TimeoutError              = constError("TimeoutError")
 	RegionUnavailableError    = constError("RegionUnavailable")
 
+	RegionFeatureNotSupportedError  = constError("RegionFeatureNotSupportedError")
+	AccountFeatureNotSupportedError = constError("AccountFeatureNotSupportedError")
+
 	CivoStatsdRecordFailedError = constError("CivoStatsdRecordFailedError")
 	AuthenticationFailedError   = constError("AuthenticationFailedError")
 	CommonError                 = constError("Error")
@@ -389,6 +392,12 @@ func decodeError(err error) error {
 		case "region_unavailable":
 			err := errors.New(msg.String())
 			return RegionUnavailableError.wrap(err)
+		case "region_feature_not_supported":
+			err := errors.New(msg.String())
+			return RegionFeatureNotSupportedError.wrap(err)
+		case "database_account_feature_not_supported":
+			err := errors.New(msg.String())
+			return AccountFeatureNotSupportedError.wrap(err)
 		case "database_kubernetes_cluster_invalid":
 			err := errors.New(msg.String())
 			return DatabaseKubernetesClusterInvalidError.wrap(err)

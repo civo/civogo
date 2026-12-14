@@ -355,6 +355,43 @@ func TestDecodeErrorHTTPResponses(t *testing.T) {
 	}
 }
 
+func TestDecodeErrorFeatureNotSupported(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+		other  error
+		msg    string
+	}{
+		{
+			name:   "region",
+			status: 403,
+			body:   `{"code":"region_feature_not_supported","reason":"This feature is not supported in this region","details":"Feature filestore is not supported in region fra1"}`,
+			want:   RegionFeatureNotSupportedError,
+			other:  AccountFeatureNotSupportedError,
+			msg:    "This feature is not supported in this region, Feature filestore is not supported in region fra1",
+		},
+		{
+			name:   "account",
+			status: 400,
+			body:   `{"code":"database_account_feature_not_supported","reason":"This feature is not supported for this account","details":"Feature feature/filestore is not supported for account_id 1234"}`,
+			want:   AccountFeatureNotSupportedError,
+			other:  RegionFeatureNotSupportedError,
+			msg:    "This feature is not supported for this account, Feature feature/filestore is not supported for account_id 1234",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := decodeError(HTTPError{Code: tt.status, Status: fmt.Sprintf("%d", tt.status), Reason: tt.body})
+			assertDecodedError(t, err, tt.want, tt.msg)
+			if errors.Is(err, tt.other) {
+				t.Errorf("got %v, want it not to match %v", err, tt.other)
+			}
+		})
+	}
+}
+
 func TestDecodeErrorTransportErrors(t *testing.T) {
 	tests := []struct {
 		name string
