@@ -115,6 +115,16 @@ type CreateFilestoreShareRequest struct {
 	NFSv3Alias string   `json:"nfsv3_alias,omitempty"`
 }
 
+// UpdateFilestoreShareRequest holds the request to change the protocols of a share
+type UpdateFilestoreShareRequest struct {
+	Protocols []string `json:"protocols"`
+}
+
+// ResizeFilestoreShareRequest holds the request to resize a share
+type ResizeFilestoreShareRequest struct {
+	SizeGB int64 `json:"size_gb"`
+}
+
 // ConnectFilestoreNetworkRequest holds the request to connect a filestore to a network
 type ConnectFilestoreNetworkRequest struct {
 	NetworkID string `json:"network_id"`
@@ -206,6 +216,24 @@ func (c *Client) GetFilestoreShare(filestoreID, shareID string) (*FilestoreShare
 // NewFilestoreShare creates a new share in a filestore
 func (c *Client) NewFilestoreShare(filestoreID string, v *CreateFilestoreShareRequest) (*FilestoreShare, error) {
 	resp, err := c.SendPostRequest(pathf("/v2/filestores/%s/shares", filestoreID), v)
+	if err != nil {
+		return nil, decodeError(err)
+	}
+	return decodeFilestoreResponse[FilestoreShare](resp)
+}
+
+// UpdateFilestoreShare changes the protocols a share is exported over
+func (c *Client) UpdateFilestoreShare(filestoreID, shareID string, v *UpdateFilestoreShareRequest) (*FilestoreShare, error) {
+	resp, err := c.SendPutRequest(pathf("/v2/filestores/%s/shares/%s", filestoreID, shareID), v)
+	if err != nil {
+		return nil, decodeError(err)
+	}
+	return decodeFilestoreResponse[FilestoreShare](resp)
+}
+
+// ResizeFilestoreShare changes the size of a share
+func (c *Client) ResizeFilestoreShare(filestoreID, shareID string, v *ResizeFilestoreShareRequest) (*FilestoreShare, error) {
+	resp, err := c.SendPutRequest(pathf("/v2/filestores/%s/shares/%s/resize", filestoreID, shareID), v)
 	if err != nil {
 		return nil, decodeError(err)
 	}

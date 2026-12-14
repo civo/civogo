@@ -108,6 +108,26 @@ func TestNewFilestoreShareOmitsOptionalFields(t *testing.T) {
 	}
 }
 
+func TestUpdateFilestoreShare(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "PUT", Path: "/v2/filestores/fs-1/shares/sh-1",
+		Body: `{"protocols":["nfsv3","nfsv4"]}`, Response: testShareJSON})
+	got, err := client.UpdateFilestoreShare("fs-1", "sh-1", &UpdateFilestoreShareRequest{Protocols: []string{FilestoreProtocolNFSv3, FilestoreProtocolNFSv4}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectEqual(t, got, &testShareStruct)
+}
+
+func TestResizeFilestoreShare(t *testing.T) {
+	client := newTestClient(t, apiCall{Method: "PUT", Path: "/v2/filestores/fs-1/shares/sh-1/resize",
+		Body: `{"size_gb":200}`, Response: testShareJSON})
+	got, err := client.ResizeFilestoreShare("fs-1", "sh-1", &ResizeFilestoreShareRequest{SizeGB: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectEqual(t, got, &testShareStruct)
+}
+
 func TestDeleteFilestoreShare(t *testing.T) {
 	client := newTestClient(t, apiCall{Method: "DELETE", Path: "/v2/filestores/fs-1/shares/sh-1", Response: `{"result":"success"}`})
 	got, err := client.DeleteFilestoreShare("fs-1", "sh-1")
@@ -176,6 +196,16 @@ func TestFilestoreErrors(t *testing.T) {
 		{"create share", apiCall{Method: "POST", Path: "/v2/filestores/f/shares", Body: `{"path":"bad","size_gb":1,"protocols":["nfsv4"]}`, Status: 400, Response: `{"code":"filestore_invalid_parameter","reason":"bad","details":"invalid path"}`},
 			func(c *Client) error {
 				_, err := c.NewFilestoreShare("f", &CreateFilestoreShareRequest{Path: "bad", SizeGB: 1, Protocols: []string{FilestoreProtocolNFSv4}})
+				return err
+			}, FilestoreInvalidParameterError},
+		{"update share", apiCall{Method: "PUT", Path: "/v2/filestores/f/shares/s", Body: `{"protocols":["nfsv4"]}`, Status: 409, Response: `{"code":"filestore_conflict","reason":"retry"}`},
+			func(c *Client) error {
+				_, err := c.UpdateFilestoreShare("f", "s", &UpdateFilestoreShareRequest{Protocols: []string{FilestoreProtocolNFSv4}})
+				return err
+			}, FilestoreConflictError},
+		{"resize share", apiCall{Method: "PUT", Path: "/v2/filestores/f/shares/s/resize", Body: `{"size_gb":0}`, Status: 400, Response: `{"code":"filestore_invalid_parameter","reason":"bad","details":"invalid size"}`},
+			func(c *Client) error {
+				_, err := c.ResizeFilestoreShare("f", "s", &ResizeFilestoreShareRequest{})
 				return err
 			}, FilestoreInvalidParameterError},
 		{"delete share", apiCall{Method: "DELETE", Path: "/v2/filestores/f/shares/s", Status: 409, Response: `{"code":"filestore_conflict","reason":"retry"}`},
