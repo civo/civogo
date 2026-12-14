@@ -21,12 +21,12 @@ type SSHKey struct {
 func (c *Client) ListSSHKeys() ([]SSHKey, error) {
 	resp, err := c.SendGetRequest("/v2/sshkeys")
 	if err != nil {
-		return nil, err
+		return nil, decodeError(err)
 	}
 
 	sshKeys := make([]SSHKey, 0)
 	if err := json.NewDecoder(bytes.NewReader(resp)).Decode(&sshKeys); err != nil {
-		return nil, decodeError(err)
+		return nil, err
 	}
 
 	return sshKeys, nil

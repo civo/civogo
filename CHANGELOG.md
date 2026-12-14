@@ -11,6 +11,29 @@ Unreleased
   can't be parsed, which used to panic.
 * VNC `duration` and `ListCharges` times are now encoded as query values;
   `ListCharges` times with a `+` offset were read by the API as a space.
+* **Behaviour change**: `DatabaseSizeNotFoundError` has its own value. Its
+  message now starts with `DatabaseSizeNotFoundError`, and
+  `errors.Is(err, DatabaseServiceNotFoundError)` no longer matches a
+  `database_size_not_found` response.
+* **Behaviour change**: `ListSSHKeys` and `ListVolumeTypes` return API errors
+  as the mapped civogo error types, like every other method, instead of the
+  raw `HTTPError`.
+* **Behaviour change**: `NewClientForTesting` and `NewAdvancedClientForTesting`
+  answer every unmatched request with the "failed to find a matching
+  request" body. An unmatched request that followed a matched one used to
+  get an empty 200.
+* The HTTP client keeps its transport between requests, so connections are
+  reused and the proxy from the environment applies. The transport starts
+  from `http.DefaultTransport`'s dial, TLS handshake and idle connection
+  timeouts, or from the same settings when the program has replaced
+  `http.DefaultTransport` with a wrapper.
+* Requests no longer send `Content-Encoding: gzip` with uncompressed bodies.
+* **Behaviour change**: `FindFirewallRule` and `FindVPCFirewallRule` return
+  the rule whose ID equals the search, like every other `Find*`, instead of
+  `MultipleMatchesError` when that ID is also part of another rule's ID.
+* `decodeError` no longer panics when the API returns a non-string `reason`
+  or `details`.
+* The User-Agent reports the version of a module that replaces civogo.
 
 0.2.57
 =============

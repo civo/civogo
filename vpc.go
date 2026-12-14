@@ -425,24 +425,7 @@ func (c *Client) FindVPCFirewallRule(firewallID string, search string) (*Firewal
 		return nil, decodeError(err)
 	}
 
-	found := -1
-
-	for i, firewallRule := range firewallsRules {
-		if strings.Contains(firewallRule.ID, search) {
-			if found != -1 {
-				err := fmt.Errorf("unable to find %s because there were multiple matches", search)
-				return nil, MultipleMatchesError.wrap(err)
-			}
-			found = i
-		}
-	}
-
-	if found == -1 {
-		err := fmt.Errorf("unable to find %s, zero matches", search)
-		return nil, ZeroMatchesError.wrap(err)
-	}
-
-	return &firewallsRules[found], nil
+	return findFirewallRule(firewallsRules, search)
 }
 
 // DeleteVPCFirewallRule deletes a firewall rule using VPC API path

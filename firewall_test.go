@@ -451,10 +451,11 @@ func netFirewallRuleConfig() *FirewallRuleConfig {
 // netFirewallRuleConfigBody includes the region the client fills in.
 const netFirewallRuleConfigBody = `{"firewall_id":"fw-1","region":"TEST","protocol":"tcp","start_port":"80","end_port":"80","cidr":["0.0.0.0/0"],"direction":"ingress","action":"allow","label":"http","ports":"80"}`
 
-const netFindRulesJSON = `[{"id":"rule-aaa111"},{"id":"rule-bbb222"}]`
+const netFindRulesJSON = `[{"id":"rule-aaa111"},{"id":"rule-bbb2229"},{"id":"rule-bbb2228"},{"id":"rule-bbb222"}]`
 
 var netFindRuleCases = []netFindCase{
 	{search: "rule-bbb222", wantID: "rule-bbb222"},
+	{search: "bbb", wantErr: MultipleMatchesError},
 	{search: "aaa", wantID: "rule-aaa111"},
 	{search: "rule-", wantErr: MultipleMatchesError},
 	{search: "missing", wantErr: ZeroMatchesError},
@@ -595,7 +596,7 @@ func TestIsUsingDefaultRules(t *testing.T) {
 
 func TestIsUsingDefaultRulesListError(t *testing.T) {
 	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/firewalls/fw-1/rules", Status: 500, Response: `{"status":500}`})
-	if _, err := client.IsUsingDefaultRules("fw-1"); err == nil {
-		t.Error("got nil error when listing rules fails")
+	if _, err := client.IsUsingDefaultRules("fw-1"); !errors.Is(err, InternalServerError) {
+		t.Errorf("got error %v, want %v", err, InternalServerError)
 	}
 }

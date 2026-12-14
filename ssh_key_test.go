@@ -1,6 +1,7 @@
 package civogo
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -135,19 +136,14 @@ func TestListSSHKeysRequest(t *testing.T) {
 }
 
 func TestListSSHKeysErrors(t *testing.T) {
-	tests := []struct {
-		name string
-		call apiCall
-	}{
-		{name: "api error", call: apiCall{Method: "GET", Path: "/v2/sshkeys", Status: 500, Response: `{"status":500}`}},
-		{name: "malformed response", call: apiCall{Method: "GET", Path: "/v2/sshkeys", Response: `{`}},
+	client := newTestClient(t, apiCall{Method: "GET", Path: "/v2/sshkeys", Status: 500, Response: `{"status":500}`})
+	if _, err := client.ListSSHKeys(); !errors.Is(err, InternalServerError) {
+		t.Errorf("got error %v, want %v", err, InternalServerError)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if _, err := newTestClient(t, tt.call).ListSSHKeys(); err == nil {
-				t.Error("got nil error")
-			}
-		})
+
+	client = newTestClient(t, apiCall{Method: "GET", Path: "/v2/sshkeys", Response: `{`})
+	if _, err := client.ListSSHKeys(); err == nil {
+		t.Error("got nil error for a malformed response")
 	}
 }
 
