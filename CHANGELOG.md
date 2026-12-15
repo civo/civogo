@@ -2,6 +2,10 @@
 Unreleased
 =============
 
+* Add the v2 filestore, share and network connection APIs (`ListFilestores`,
+  `NewFilestoreShare`, `ConnectFilestoreNetwork` and related methods).
+* Map the `region_feature_not_supported` and `database_account_feature_not_supported`
+  API errors to `RegionFeatureNotSupportedError` and `AccountFeatureNotSupportedError`.
 * **Behaviour change**: IDs and other values in request paths are now
   percent-encoded. Callers that already encode their IDs will have them
   encoded twice, and the API will answer 404.

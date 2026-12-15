@@ -256,6 +256,13 @@ func TestDecodeErrorMapsAPICodes(t *testing.T) {
 		{"database_template_exists", DatabaseTemplateExistsError},
 		{"database_template_save_failed", DatabaseTemplateSaveFailedError},
 		{"kubernetes_cluster_invalid_name", KubernetesClusterInvalidNameError},
+		{"filestore_not_found", FilestoreNotFoundError},
+		{"filestore_invalid_parameter", FilestoreInvalidParameterError},
+		{"filestore_already_exists", FilestoreAlreadyExistsError},
+		{"filestore_conflict", FilestoreConflictError},
+		{"filestore_service_unavailable", FilestoreServiceUnavailableError},
+		{"filestore_service_timeout", FilestoreServiceTimeoutError},
+		{"filestore_internal_error", FilestoreInternalError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.code, func(t *testing.T) {
@@ -344,6 +351,43 @@ func TestDecodeErrorHTTPResponses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := decodeError(HTTPError{Code: 400, Status: "400 Bad Request", Reason: tt.body})
 			assertDecodedError(t, err, tt.want, tt.msg)
+		})
+	}
+}
+
+func TestDecodeErrorFeatureNotSupported(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+		other  error
+		msg    string
+	}{
+		{
+			name:   "region",
+			status: 403,
+			body:   `{"code":"region_feature_not_supported","reason":"This feature is not supported in this region","details":"Feature filestore is not supported in region fra1"}`,
+			want:   RegionFeatureNotSupportedError,
+			other:  AccountFeatureNotSupportedError,
+			msg:    "This feature is not supported in this region, Feature filestore is not supported in region fra1",
+		},
+		{
+			name:   "account",
+			status: 400,
+			body:   `{"code":"database_account_feature_not_supported","reason":"This feature is not supported for this account","details":"Feature feature/filestore is not supported for account_id 1234"}`,
+			want:   AccountFeatureNotSupportedError,
+			other:  RegionFeatureNotSupportedError,
+			msg:    "This feature is not supported for this account, Feature feature/filestore is not supported for account_id 1234",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := decodeError(HTTPError{Code: tt.status, Status: fmt.Sprintf("%d", tt.status), Reason: tt.body})
+			assertDecodedError(t, err, tt.want, tt.msg)
+			if errors.Is(err, tt.other) {
+				t.Errorf("got %v, want it not to match %v", err, tt.other)
+			}
 		})
 	}
 }
