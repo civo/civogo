@@ -38,6 +38,8 @@ Unreleased
 * `decodeError` no longer panics when the API returns a non-string `reason`
   or `details`.
 * The User-Agent reports the version of a module that replaces civogo.
+* The minimum Go version is 1.26.12, and `golang.org/x/net` is v0.64.0, to fix
+  GO-2026-7049, GO-2026-7051 and GO-2026-7052 in `net/http`.
 
 0.2.57
 =============
