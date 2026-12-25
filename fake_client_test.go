@@ -2,8 +2,10 @@ package civogo
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -2643,4 +2645,275 @@ func mutatePool(p *KubernetesPool) {
 	if p.Labels != nil {
 		p.Labels["role"] = "changed"
 	}
+}
+
+func TestFakeClientConcurrentVolumes(t *testing.T) {
+	c := newFakeClientT(t)
+	const workers = 16
+	var wg sync.WaitGroup
+	ids := make([]string, workers)
+	errs := make([]error, workers)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			res, err := c.NewVolume(&VolumeConfig{Name: fmt.Sprintf("vol-%d", i), SizeGigabytes: 10})
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			ids[i] = res.ID
+		}(i)
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("worker %d NewVolume failed: %v", i, err)
+		}
+	}
+
+	vols, err := c.ListVolumes()
+	fakeClientNoErr(t, err)
+	if len(vols) != workers {
+		t.Fatalf("expected %d volumes, got %d", workers, len(vols))
+	}
+
+	seen := make(map[string]bool, workers)
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			t.Fatalf("expected unique non-empty volume IDs, duplicate or empty %q in %v", id, ids)
+		}
+		seen[id] = true
+	}
+}
+
+func TestFakeClientConcurrentOperations(t *testing.T) {
+	c := newFakeClientT(t)
+	c.Charges = []Charge{{Code: "c1"}}
+
+	const workers = 8
+	var wg sync.WaitGroup
+
+	// Volumes + snapshots (including DeleteVolumeAndAllSnapshot which deletes both).
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			v, err := c.NewVolume(&VolumeConfig{Name: fmt.Sprintf("v-%d", i), SizeGigabytes: 10})
+			if err != nil {
+				t.Errorf("NewVolume: %v", err)
+				return
+			}
+			_, _ = c.ListVolumes()
+			_, _ = c.GetVolume(v.ID)
+			_, _ = c.FindVolume(v.ID)
+			_, _ = c.ResizeVolume(v.ID, 20)
+			_, _ = c.AttachVolume(v.ID, VolumeAttachConfig{InstanceID: "inst-1"})
+			_, _ = c.DetachVolume(v.ID)
+			snap, err := c.CreateVolumeSnapshot(v.ID, &VolumeSnapshotConfig{Name: fmt.Sprintf("s-%d", i)})
+			if err == nil {
+				_, _ = c.GetVolumeSnapshot(snap.SnapshotID)
+				_, _ = c.GetVolumeSnapshotByVolumeID(v.ID, snap.SnapshotID)
+				_, _ = c.ListVolumeSnapshots()
+				_, _ = c.ListVolumeSnapshotsByVolumeID(v.ID)
+			}
+			if i%2 == 0 {
+				_, _ = c.DeleteVolumeAndAllSnapshot(v.ID)
+			} else {
+				if snap != nil {
+					_, _ = c.DeleteVolumeSnapshot(snap.SnapshotID)
+				}
+				_, _ = c.DeleteVolume(v.ID)
+			}
+		}(i)
+	}
+
+	// Instances, Firewalls, Networks, IPs, LoadBalancers, DNS, SSHKeys, Webhooks.
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			inst, err := c.CreateInstance(&InstanceConfig{Hostname: fmt.Sprintf("host-%d", i), Size: "g3.small"})
+			if err == nil {
+				_, _ = c.ListInstances(1, 10)
+				_, _ = c.ListAllInstances()
+				_, _ = c.GetInstance(inst.ID)
+				_, _ = c.FindInstance(inst.ID)
+				_, _ = c.SetInstanceTags(inst, "a b")
+				_, _ = c.UpgradeInstance(inst.ID, "g3.medium")
+				_, _ = c.SetInstanceFirewall(inst.ID, "fw-1")
+				_, _ = c.MovePublicIPToInstance(inst.ID, inst.PublicIP)
+				_, _ = c.UpdateInstance(inst)
+				_, _ = c.DeleteInstance(inst.ID)
+			}
+
+			fw, err := c.NewFirewall(&FirewallConfig{Name: fmt.Sprintf("fw-%d", i)})
+			if err == nil {
+				_, _ = c.ListFirewalls()
+				_, _ = c.FindFirewall(fw.ID)
+				_, _ = c.RenameFirewall(fw.ID, &FirewallConfig{Name: fmt.Sprintf("fw-r-%d", i)})
+				rule, rerr := c.NewFirewallRule(&FirewallRuleConfig{FirewallID: fw.ID, Protocol: "tcp"})
+				if rerr == nil {
+					_, _ = c.ListFirewallRules(fw.ID)
+					_, _ = c.FindFirewallRule(fw.ID, rule.ID)
+					_, _ = c.DeleteFirewallRule(fw.ID, rule.ID)
+				}
+				_, _ = c.DeleteFirewall(fw.ID)
+			}
+
+			netRes, err := c.CreateNetwork(NetworkConfig{Label: fmt.Sprintf("net-%d", i)})
+			if err == nil {
+				_, _ = c.ListNetworks()
+				_, _ = c.FindNetwork(netRes.ID)
+				_, _ = c.GetDefaultNetwork()
+				_, _ = c.RenameNetwork(fmt.Sprintf("net-r-%d", i), netRes.ID)
+				_, _ = c.DeleteNetwork(netRes.ID)
+			}
+			if simpleNet, serr := c.NewNetwork(fmt.Sprintf("snet-%d", i)); serr == nil {
+				_, _ = c.DeleteNetwork(simpleNet.ID)
+			}
+
+			ip, err := c.NewIP(&CreateIPRequest{Name: fmt.Sprintf("ip-%d", i)})
+			if err == nil {
+				_, _ = c.ListIPs()
+				_, _ = c.GetIP(ip.ID)
+				_, _ = c.FindIP(ip.ID)
+				_, _ = c.UpdateIP(ip.ID, &UpdateIPRequest{Name: fmt.Sprintf("ip-u-%d", i)})
+				_, _ = c.AssignIP(ip.ID, "res-1", "instance", "FAKE1")
+				_, _ = c.UnassignIP(ip.ID, "FAKE1")
+				_, _ = c.DeleteIP(ip.ID)
+			}
+
+			lb, err := c.CreateLoadBalancer(&LoadBalancerConfig{Name: fmt.Sprintf("lb-%d", i)})
+			if err == nil {
+				_, _ = c.ListLoadBalancers()
+				_, _ = c.GetLoadBalancer(lb.ID)
+				_, _ = c.FindLoadBalancer(lb.ID)
+				_, _ = c.UpdateLoadBalancer(lb.ID, &LoadBalancerUpdateConfig{Name: fmt.Sprintf("lb-u-%d", i)})
+				_, _ = c.DeleteLoadBalancer(lb.ID)
+			}
+
+			dom, err := c.CreateDNSDomain(fmt.Sprintf("d-%d.example.com", i))
+			if err == nil {
+				_, _ = c.ListDNSDomains()
+				_, _ = c.GetDNSDomain(dom.Name)
+				_, _ = c.FindDNSDomain(dom.ID)
+				_, _ = c.VerifyDNSDomain(dom)
+				_, _ = c.UpdateDNSDomain(dom, fmt.Sprintf("u-%d.example.com", i))
+				rec, rerr := c.CreateDNSRecord(dom.ID, &DNSRecordConfig{Name: "www", Value: "1.2.3.4", Type: DNSRecordTypeA})
+				if rerr == nil {
+					_, _ = c.ListDNSRecords(dom.ID)
+					_, _ = c.GetDNSRecord(dom.ID, rec.ID)
+					_, _ = c.UpdateDNSRecord(rec, &DNSRecordConfig{Name: "api", Value: "1.2.3.5", Type: DNSRecordTypeA})
+					_, _ = c.DeleteDNSRecord(rec)
+				}
+				_, _ = c.DeleteDNSDomain(dom)
+			}
+
+			key, err := c.NewSSHKey(fmt.Sprintf("key-%d", i), "ssh-rsa AAAA")
+			if err == nil {
+				_, _ = c.ListSSHKeys()
+				_, _ = c.FindSSHKey(key.ID)
+				_, _ = c.UpdateSSHKey(fmt.Sprintf("key-u-%d", i), key.ID)
+				_, _ = c.DeleteSSHKey(key.ID)
+			}
+
+			wh, err := c.CreateWebhook(&WebhookConfig{URL: fmt.Sprintf("https://example.com/%d", i), Events: []string{"*"}})
+			if err == nil {
+				_, _ = c.ListWebhooks()
+				_, _ = c.FindWebhook(wh.ID)
+				_, _ = c.UpdateWebhook(wh.ID, &WebhookConfig{URL: fmt.Sprintf("https://example.com/u/%d", i)})
+				_, _ = c.DeleteWebhook(wh.ID)
+			}
+		}(i)
+	}
+
+	// Kubernetes clusters & pools.
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			cl, err := c.NewKubernetesClusters(&KubernetesClusterConfig{
+				Name:            fmt.Sprintf("cl-%d", i),
+				NumTargetNodes:  2,
+				TargetNodesSize: "g4s.kube.small",
+			})
+			if err != nil {
+				t.Errorf("NewKubernetesClusters: %v", err)
+				return
+			}
+			_, _ = c.ListKubernetesClusters()
+			_, _ = c.GetKubernetesCluster(cl.ID)
+			_, _ = c.FindKubernetesCluster(cl.ID)
+			_, _ = c.UpdateKubernetesCluster(cl.ID, &KubernetesClusterConfig{Name: fmt.Sprintf("cl-u-%d", i), NumTargetNodes: 2, TargetNodesSize: "g4s.kube.small"})
+			_, _ = c.ListKubernetesClusterInstances(cl.ID)
+			_, _ = c.FindKubernetesClusterInstance(cl.ID, "pool_0")
+			if len(cl.Pools) > 0 {
+				pid := cl.Pools[0].ID
+				_, _ = c.ListKubernetesClusterPools(cl.ID)
+				_, _ = c.GetKubernetesClusterPool(cl.ID, pid)
+				_, _ = c.FindKubernetesClusterPool(cl.ID, pid)
+				count := 3
+				_, _ = c.UpdateKubernetesClusterPool(cl.ID, pid, &KubernetesClusterPoolUpdateConfig{Count: &count, Labels: map[string]string{"env": "test"}})
+				if len(cl.Pools[0].Instances) > 0 {
+					_, _ = c.DeleteKubernetesClusterPoolInstance(cl.ID, pid, cl.Pools[0].Instances[0].ID)
+				}
+			}
+			_, _ = c.DeleteKubernetesCluster(cl.ID)
+		}(i)
+	}
+
+	// Organisation, Accounts, Roles, Teams, TeamMembers, Quota, Charges, DiskImages, InstanceSizes, Ping.
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			org, err := c.CreateOrganisation(fmt.Sprintf("org-%d", i))
+			if err == nil {
+				_ = org.Name
+			}
+			if got, err := c.GetOrganisation(); err == nil {
+				_ = got.Name
+			}
+			if renamed, err := c.RenameOrganisation(fmt.Sprintf("org-r-%d", i)); err == nil {
+				_ = renamed.Name
+			}
+			_, _ = c.AddAccountToOrganisation(fmt.Sprintf("acc-%d", i))
+			_, _ = c.ListAccountsInOrganisation()
+
+			role, err := c.CreateRole(fmt.Sprintf("role-%d", i), "*")
+			if err == nil {
+				_, _ = c.ListRoles()
+				_, _ = c.DeleteRole(role.ID)
+			}
+
+			team, err := c.CreateTeam(fmt.Sprintf("team-%d", i))
+			if err == nil {
+				_, _ = c.ListTeams()
+				_, _ = c.RenameTeam(team.ID, fmt.Sprintf("team-r-%d", i))
+				members, merr := c.AddTeamMember(team.ID, fmt.Sprintf("user-%d", i), "*", "admin")
+				if merr == nil && len(members) > 0 {
+					_, _ = c.ListTeamMembers(team.ID)
+					_, _ = c.UpdateTeamMember(team.ID, members[0].ID, "read", "viewer")
+					_, _ = c.RemoveTeamMember(team.ID, members[0].ID)
+				}
+				_, _ = c.DeleteTeam(team.ID)
+			}
+
+			_, _ = c.GetQuota()
+			_, _ = c.ListCharges(time.Now().Add(-time.Hour), time.Now())
+			_, _ = c.ListInstanceSizes()
+			_, _ = c.FindInstanceSizes("g3.small")
+			images, _ := c.ListDiskImages()
+			if len(images) > 0 {
+				_, _ = c.GetDiskImage(images[0].ID)
+			}
+			_, _ = c.FindDiskImage("ubuntu")
+			_ = c.Ping()
+		}(i)
+	}
+
+	wg.Wait()
 }

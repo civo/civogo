@@ -8,11 +8,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-// FakeClient is a temporary storage structure for use when you don't want to communicate with a real Civo API server
+// FakeClient is a temporary storage structure for use when you don't want to communicate with a real Civo API server.
+//
+// Its methods are safe for concurrent use by multiple goroutines. Direct access
+// to the exported fields (for example seeding slices in tests) is not
+// synchronized and must happen before concurrent method calls begin.
 type FakeClient struct {
+	mu                      sync.RWMutex
 	LastID                  int64
 	Charges                 []Charge
 	Domains                 []DNSDomain
@@ -292,6 +298,9 @@ func (c *FakeClient) ListMemberships() (*MembershipResponse, error) {
 
 // Ping implemented in a fake way for automated tests
 func (c *FakeClient) Ping() error {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	if c.PingErr != nil {
 		return c.PingErr
 	}
@@ -367,21 +376,33 @@ func findOne[T any](items []T, search string, match func(T) matchKind) (*T, erro
 
 // ListCharges implemented in a fake way for automated tests
 func (c *FakeClient) ListCharges(from, to time.Time) ([]Charge, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return append([]Charge{}, c.Charges...), nil
 }
 
 // ListDNSDomains implemented in a fake way for automated tests
 func (c *FakeClient) ListDNSDomains() ([]DNSDomain, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.Domains), nil
 }
 
 // FindDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) FindDNSDomain(search string) (*DNSDomain, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.Domains, search, func(d DNSDomain) matchKind { return matchFields(search, d.Name, d.ID) })
 }
 
 // CreateDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) CreateDNSDomain(name string) (*DNSDomain, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	domain := DNSDomain{
 		ID:   c.generateID(),
 		Name: name,
@@ -392,6 +413,9 @@ func (c *FakeClient) CreateDNSDomain(name string) (*DNSDomain, error) {
 
 // GetDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) GetDNSDomain(name string) (*DNSDomain, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, domain := range c.Domains {
 		if domain.Name == name {
 			return &domain, nil
@@ -403,6 +427,9 @@ func (c *FakeClient) GetDNSDomain(name string) (*DNSDomain, error) {
 
 // UpdateDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, domain := range c.Domains {
 		if domain.ID == d.ID {
 			c.Domains[i].Name = name
@@ -416,6 +443,9 @@ func (c *FakeClient) UpdateDNSDomain(d *DNSDomain, name string) (*DNSDomain, err
 
 // VerifyDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, domain := range c.Domains {
 		if domain.ID == d.ID {
 			now := time.Now().UTC()
@@ -433,6 +463,9 @@ func (c *FakeClient) VerifyDNSDomain(d *DNSDomain) (*DNSDomain, error) {
 
 // DeleteDNSDomain implemented in a fake way for automated tests
 func (c *FakeClient) DeleteDNSDomain(d *DNSDomain) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, domain := range c.Domains {
 		if domain.ID == d.ID {
 			c.Domains[len(c.Domains)-1], c.Domains[i] = c.Domains[i], c.Domains[len(c.Domains)-1]
@@ -446,6 +479,9 @@ func (c *FakeClient) DeleteDNSDomain(d *DNSDomain) (*SimpleResponse, error) {
 
 // CreateDNSRecord implemented in a fake way for automated tests
 func (c *FakeClient) CreateDNSRecord(domainID string, r *DNSRecordConfig) (*DNSRecord, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	record := DNSRecord{
 		ID:          c.generateID(),
 		DNSDomainID: domainID,
@@ -460,6 +496,9 @@ func (c *FakeClient) CreateDNSRecord(domainID string, r *DNSRecordConfig) (*DNSR
 
 // ListDNSRecords implemented in a fake way for automated tests
 func (c *FakeClient) ListDNSRecords(dnsDomainID string) ([]DNSRecord, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	records := make([]DNSRecord, 0)
 	for _, record := range c.DomainRecords {
 		if record.DNSDomainID == dnsDomainID {
@@ -471,6 +510,9 @@ func (c *FakeClient) ListDNSRecords(dnsDomainID string) ([]DNSRecord, error) {
 
 // GetDNSRecord implemented in a fake way for automated tests
 func (c *FakeClient) GetDNSRecord(domainID, domainRecordID string) (*DNSRecord, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, record := range c.DomainRecords {
 		if record.ID == domainRecordID && record.DNSDomainID == domainID {
 			return &record, nil
@@ -482,6 +524,9 @@ func (c *FakeClient) GetDNSRecord(domainID, domainRecordID string) (*DNSRecord, 
 
 // UpdateDNSRecord implemented in a fake way for automated tests
 func (c *FakeClient) UpdateDNSRecord(r *DNSRecord, rc *DNSRecordConfig) (*DNSRecord, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, record := range c.DomainRecords {
 		if record.ID == r.ID && record.DNSDomainID == r.DNSDomainID {
 			record.Name = rc.Name
@@ -504,6 +549,9 @@ func (c *FakeClient) DeleteDNSRecord(r *DNSRecord) (*SimpleResponse, error) {
 		return nil, IDisEmptyError.wrap(errors.New("DNSDomainID is empty"))
 	}
 
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, record := range c.DomainRecords {
 		if record.ID == r.ID && record.DNSDomainID == r.DNSDomainID {
 			c.DomainRecords[len(c.DomainRecords)-1], c.DomainRecords[i] = c.DomainRecords[i], c.DomainRecords[len(c.DomainRecords)-1]
@@ -517,11 +565,17 @@ func (c *FakeClient) DeleteDNSRecord(r *DNSRecord) (*SimpleResponse, error) {
 
 // ListFirewalls implemented in a fake way for automated tests
 func (c *FakeClient) ListFirewalls() ([]Firewall, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.Firewalls), nil
 }
 
 // FindFirewall implemented in a fake way for automated tests
 func (c *FakeClient) FindFirewall(search string) (*Firewall, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.Firewalls, search, func(f Firewall) matchKind { return matchFields(search, f.Name, f.ID) })
 }
 
@@ -530,6 +584,10 @@ func (c *FakeClient) NewFirewall(config *FirewallConfig) (*FirewallResult, error
 	if config == nil {
 		config = &FirewallConfig{}
 	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	firewall := Firewall{
 		ID:        c.generateID(),
 		Name:      config.Name,
@@ -546,6 +604,9 @@ func (c *FakeClient) NewFirewall(config *FirewallConfig) (*FirewallResult, error
 
 // RenameFirewall implemented in a fake way for automated tests
 func (c *FakeClient) RenameFirewall(id string, f *FirewallConfig) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, firewall := range c.Firewalls {
 		if firewall.ID == id {
 			c.Firewalls[i].Name = f.Name
@@ -558,6 +619,9 @@ func (c *FakeClient) RenameFirewall(id string, f *FirewallConfig) (*SimpleRespon
 
 // DeleteFirewall implemented in a fake way for automated tests
 func (c *FakeClient) DeleteFirewall(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, firewall := range c.Firewalls {
 		if firewall.ID == id {
 			c.Firewalls[len(c.Firewalls)-1], c.Firewalls[i] = c.Firewalls[i], c.Firewalls[len(c.Firewalls)-1]
@@ -571,6 +635,9 @@ func (c *FakeClient) DeleteFirewall(id string) (*SimpleResponse, error) {
 
 // NewFirewallRule implemented in a fake way for automated tests
 func (c *FakeClient) NewFirewallRule(r *FirewallRuleConfig) (*FirewallRule, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	rule := FirewallRule{
 		ID:         c.generateID(),
 		FirewallID: r.FirewallID,
@@ -589,6 +656,9 @@ func (c *FakeClient) NewFirewallRule(r *FirewallRuleConfig) (*FirewallRule, erro
 
 // ListFirewallRules implemented in a fake way for automated tests
 func (c *FakeClient) ListFirewallRules(id string) ([]FirewallRule, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return c.firewallRules(id), nil
 }
 
@@ -604,11 +674,17 @@ func (c *FakeClient) firewallRules(firewallID string) []FirewallRule {
 
 // FindFirewallRule implemented in a fake way for automated tests
 func (c *FakeClient) FindFirewallRule(firewallID string, search string) (*FirewallRule, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.firewallRules(firewallID), search, func(r FirewallRule) matchKind { return matchFields(search, r.ID) })
 }
 
 // DeleteFirewallRule implemented in a fake way for automated tests
 func (c *FakeClient) DeleteFirewallRule(id string, ruleID string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, rule := range c.FirewallRules {
 		if rule.ID == ruleID && rule.FirewallID == id {
 			c.FirewallRules[len(c.FirewallRules)-1], c.FirewallRules[i] = c.FirewallRules[i], c.FirewallRules[len(c.FirewallRules)-1]
@@ -622,6 +698,9 @@ func (c *FakeClient) DeleteFirewallRule(id string, ruleID string) (*SimpleRespon
 
 // ListInstances implemented in a fake way for automated tests
 func (c *FakeClient) ListInstances(page int, perPage int) (*PaginatedInstanceList, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return &PaginatedInstanceList{
 		Items:   slices.Clone(c.Instances),
 		Page:    page,
@@ -632,16 +711,25 @@ func (c *FakeClient) ListInstances(page int, perPage int) (*PaginatedInstanceLis
 
 // ListAllInstances implemented in a fake way for automated tests
 func (c *FakeClient) ListAllInstances() ([]Instance, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.Instances), nil
 }
 
 // FindInstance implemented in a fake way for automated tests
 func (c *FakeClient) FindInstance(search string) (*Instance, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.Instances, search, func(i Instance) matchKind { return matchFields(search, i.Hostname, i.ID) })
 }
 
 // GetInstance implemented in a fake way for automated tests
 func (c *FakeClient) GetInstance(id string) (*Instance, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, instance := range c.Instances {
 		if instance.ID == id {
 			return &instance, nil
@@ -658,6 +746,9 @@ func (c *FakeClient) NewInstanceConfig() (*InstanceConfig, error) {
 
 // CreateInstance implemented in a fake way for automated tests
 func (c *FakeClient) CreateInstance(config *InstanceConfig) (*Instance, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	instance := Instance{
 		ID:          c.generateID(),
 		Hostname:    config.Hostname,
@@ -666,7 +757,7 @@ func (c *FakeClient) CreateInstance(config *InstanceConfig) (*Instance, error) {
 		TemplateID:  config.TemplateID,
 		InitialUser: config.InitialUser,
 		SSHKeyID:    config.SSHKeyID,
-		Tags:        config.Tags,
+		Tags:        slices.Clone(config.Tags),
 		PublicIP:    c.generatePublicIP(),
 	}
 	c.Instances = append(c.Instances, instance)
@@ -675,6 +766,9 @@ func (c *FakeClient) CreateInstance(config *InstanceConfig) (*Instance, error) {
 
 // SetInstanceTags implemented in a fake way for automated tests
 func (c *FakeClient) SetInstanceTags(i *Instance, tags string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for idx, instance := range c.Instances {
 		if instance.ID == i.ID {
 			c.Instances[idx].Tags = strings.Split(tags, " ")
@@ -687,9 +781,14 @@ func (c *FakeClient) SetInstanceTags(i *Instance, tags string) (*SimpleResponse,
 
 // UpdateInstance implemented in a fake way for automated tests
 func (c *FakeClient) UpdateInstance(i *Instance) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for idx, instance := range c.Instances {
 		if instance.ID == i.ID {
-			c.Instances[idx] = *i
+			updated := *i
+			updated.Tags = slices.Clone(i.Tags)
+			c.Instances[idx] = updated
 			return &SimpleResponse{Result: "success"}, nil
 		}
 	}
@@ -699,6 +798,9 @@ func (c *FakeClient) UpdateInstance(i *Instance) (*SimpleResponse, error) {
 
 // DeleteInstance implemented in a fake way for automated tests
 func (c *FakeClient) DeleteInstance(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, instance := range c.Instances {
 		if instance.ID == id {
 			c.Instances[len(c.Instances)-1], c.Instances[i] = c.Instances[i], c.Instances[len(c.Instances)-1]
@@ -742,6 +844,9 @@ func (c *FakeClient) GetInstanceConsoleURL(id string) (string, error) {
 
 // UpgradeInstance implemented in a fake way for automated tests
 func (c *FakeClient) UpgradeInstance(id, newSize string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for idx, instance := range c.Instances {
 		if instance.ID == id {
 			c.Instances[idx].Size = newSize
@@ -754,6 +859,9 @@ func (c *FakeClient) UpgradeInstance(id, newSize string) (*SimpleResponse, error
 
 // MovePublicIPToInstance implemented in a fake way for automated tests
 func (c *FakeClient) MovePublicIPToInstance(id, ipAddress string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	oldIndex := -1
 	for idx, instance := range c.Instances {
 		if instance.PublicIP == ipAddress {
@@ -783,6 +891,9 @@ func (c *FakeClient) MovePublicIPToInstance(id, ipAddress string) (*SimpleRespon
 
 // SetInstanceFirewall implemented in a fake way for automated tests
 func (c *FakeClient) SetInstanceFirewall(id, firewallID string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for idx, instance := range c.Instances {
 		if instance.ID == id {
 			c.Instances[idx].FirewallID = firewallID
@@ -795,16 +906,25 @@ func (c *FakeClient) SetInstanceFirewall(id, firewallID string) (*SimpleResponse
 
 // ListInstanceSizes implemented in a fake way for automated tests
 func (c *FakeClient) ListInstanceSizes() ([]InstanceSize, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.InstanceSizes), nil
 }
 
 // FindInstanceSizes implemented in a fake way for automated tests
 func (c *FakeClient) FindInstanceSizes(search string) (*InstanceSize, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.InstanceSizes, search, func(s InstanceSize) matchKind { return matchFields(search, s.Name) })
 }
 
 // ListKubernetesClusters implemented in a fake way for automated tests
 func (c *FakeClient) ListKubernetesClusters() (*PaginatedKubernetesClusters, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return &PaginatedKubernetesClusters{
 		Items:   cloneSlice(c.Clusters, cloneCluster),
 		Page:    1,
@@ -815,6 +935,9 @@ func (c *FakeClient) ListKubernetesClusters() (*PaginatedKubernetesClusters, err
 
 // FindKubernetesCluster implemented in a fake way for automated tests
 func (c *FakeClient) FindKubernetesCluster(search string) (*KubernetesCluster, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	found, err := findOne(c.Clusters, search, func(k KubernetesCluster) matchKind {
 		return max(matchFold(search, k.Name), matchFields(search, k.ID))
 	})
@@ -827,6 +950,9 @@ func (c *FakeClient) FindKubernetesCluster(search string) (*KubernetesCluster, e
 
 // ListKubernetesClusterInstances implemented in a fake way for automated tests
 func (c *FakeClient) ListKubernetesClusterInstances(id string) ([]Instance, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	cluster, err := c.cluster(id)
 	if err != nil {
 		return nil, err
@@ -857,6 +983,9 @@ func (c *FakeClient) FindKubernetesClusterInstance(clusterID, search string) (*I
 
 // NewKubernetesClusters implemented in a fake way for automated tests
 func (c *FakeClient) NewKubernetesClusters(kc *KubernetesClusterConfig) (*KubernetesCluster, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	cluster := KubernetesCluster{
 		ID:             c.generateID(),
 		Name:           kc.Name,
@@ -890,6 +1019,9 @@ func (c *FakeClient) NewKubernetesClusters(kc *KubernetesClusterConfig) (*Kubern
 
 // GetKubernetesCluster implemented in a fake way for automated tests
 func (c *FakeClient) GetKubernetesCluster(id string) (*KubernetesCluster, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	cluster, err := c.cluster(id)
 	if err != nil {
 		return nil, err
@@ -900,6 +1032,9 @@ func (c *FakeClient) GetKubernetesCluster(id string) (*KubernetesCluster, error)
 
 // UpdateKubernetesCluster implemented in a fake way for automated tests
 func (c *FakeClient) UpdateKubernetesCluster(id string, kc *KubernetesClusterConfig) (*KubernetesCluster, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	cluster, err := c.cluster(id)
 	if err != nil {
 		return nil, err
@@ -918,6 +1053,9 @@ func (c *FakeClient) ListKubernetesMarketplaceApplications() ([]KubernetesMarket
 
 // DeleteKubernetesCluster implemented in a fake way for automated tests
 func (c *FakeClient) DeleteKubernetesCluster(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, cluster := range c.Clusters {
 		if cluster.ID == id {
 			c.Clusters[len(c.Clusters)-1], c.Clusters[i] = c.Clusters[i], c.Clusters[len(c.Clusters)-1]
@@ -946,6 +1084,9 @@ func (c *FakeClient) ListAvailableKubernetesVersions() ([]KubernetesVersion, err
 
 // GetDefaultNetwork implemented in a fake way for automated tests
 func (c *FakeClient) GetDefaultNetwork() (*Network, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, network := range c.Networks {
 		if network.Default {
 			return &network, nil
@@ -957,6 +1098,9 @@ func (c *FakeClient) GetDefaultNetwork() (*Network, error) {
 
 // NewNetwork implemented in a fake way for automated tests
 func (c *FakeClient) NewNetwork(label string) (*NetworkResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	network := Network{
 		ID:    c.generateID(),
 		Name:  label,
@@ -974,6 +1118,9 @@ func (c *FakeClient) NewNetwork(label string) (*NetworkResult, error) {
 
 // CreateNetwork creates a new network within the FakeClient, including VLAN configurations
 func (c *FakeClient) CreateNetwork(config NetworkConfig) (*NetworkResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	networkID := c.generateID()
 
 	// Prepare the new Network object
@@ -1008,16 +1155,25 @@ func (c *FakeClient) CreateNetwork(config NetworkConfig) (*NetworkResult, error)
 
 // ListNetworks implemented in a fake way for automated tests
 func (c *FakeClient) ListNetworks() ([]Network, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.Networks), nil
 }
 
 // FindNetwork implemented in a fake way for automated tests
 func (c *FakeClient) FindNetwork(search string) (*Network, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.Networks, search, func(n Network) matchKind { return matchFields(search, n.Name, n.ID, n.Label) })
 }
 
 // RenameNetwork implemented in a fake way for automated tests
 func (c *FakeClient) RenameNetwork(label, id string) (*NetworkResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, network := range c.Networks {
 		if network.ID == id {
 			c.Networks[i].Label = label
@@ -1034,6 +1190,9 @@ func (c *FakeClient) RenameNetwork(label, id string) (*NetworkResult, error) {
 
 // DeleteNetwork implemented in a fake way for automated tests
 func (c *FakeClient) DeleteNetwork(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, network := range c.Networks {
 		if network.ID == id {
 			c.Networks[len(c.Networks)-1], c.Networks[i] = c.Networks[i], c.Networks[len(c.Networks)-1]
@@ -1047,7 +1206,11 @@ func (c *FakeClient) DeleteNetwork(id string) (*SimpleResponse, error) {
 
 // GetQuota implemented in a fake way for automated tests
 func (c *FakeClient) GetQuota() (*Quota, error) {
-	return &c.Quota, nil
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	q := c.Quota
+	return &q, nil
 }
 
 // ListRegions implemented in a fake way for automated tests
@@ -1127,11 +1290,17 @@ func (c *FakeClient) DisconnectRegion(r *DisconnectRegionRequest) error {
 
 // ListSSHKeys implemented in a fake way for automated tests
 func (c *FakeClient) ListSSHKeys() ([]SSHKey, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.SSHKeys), nil
 }
 
 // NewSSHKey implemented in a fake way for automated tests
 func (c *FakeClient) NewSSHKey(name string, publicKey string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	sshKey := SSHKey{
 		ID:        c.generateID(),
 		Name:      name,
@@ -1143,6 +1312,9 @@ func (c *FakeClient) NewSSHKey(name string, publicKey string) (*SimpleResponse, 
 
 // UpdateSSHKey implemented in a fake way for automated tests
 func (c *FakeClient) UpdateSSHKey(name string, sshKeyID string) (*SSHKey, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, sshKey := range c.SSHKeys {
 		if sshKey.ID == sshKeyID {
 			sshKey.Name = name
@@ -1156,11 +1328,17 @@ func (c *FakeClient) UpdateSSHKey(name string, sshKeyID string) (*SSHKey, error)
 
 // FindSSHKey implemented in a fake way for automated tests
 func (c *FakeClient) FindSSHKey(search string) (*SSHKey, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.SSHKeys, search, func(k SSHKey) matchKind { return matchFields(search, k.Name, k.ID) })
 }
 
 // DeleteSSHKey implemented in a fake way for automated tests
 func (c *FakeClient) DeleteSSHKey(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, sshKey := range c.SSHKeys {
 		if sshKey.ID == id {
 			c.SSHKeys[len(c.SSHKeys)-1], c.SSHKeys[i] = c.SSHKeys[i], c.SSHKeys[len(c.SSHKeys)-1]
@@ -1243,11 +1421,17 @@ func (c *FakeClient) DeleteSSHKey(id string) (*SimpleResponse, error) {
 
 // ListDiskImages implemented in a fake way for automated tests
 func (c *FakeClient) ListDiskImages(includeCustom ...bool) ([]DiskImage, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.DiskImage), nil
 }
 
 // GetDiskImage implemented in a fake way for automated tests
 func (c *FakeClient) GetDiskImage(id string) (*DiskImage, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, image := range c.DiskImage {
 		if image.ID == id {
 			return &image, nil
@@ -1259,16 +1443,25 @@ func (c *FakeClient) GetDiskImage(id string) (*DiskImage, error) {
 
 // FindDiskImage implemented in a fake way for automated tests
 func (c *FakeClient) FindDiskImage(search string) (*DiskImage, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.DiskImage, search, func(d DiskImage) matchKind { return matchFields(search, d.Name, d.ID) })
 }
 
 // ListVolumes implemented in a fake way for automated tests
 func (c *FakeClient) ListVolumes() ([]Volume, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.Volumes), nil
 }
 
 // GetVolume implemented in a fake way for automated tests
 func (c *FakeClient) GetVolume(id string) (*Volume, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, volume := range c.Volumes {
 		if volume.ID == id {
 			return &volume, nil
@@ -1280,11 +1473,17 @@ func (c *FakeClient) GetVolume(id string) (*Volume, error) {
 
 // FindVolume implemented in a fake way for automated tests
 func (c *FakeClient) FindVolume(search string) (*Volume, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.Volumes, search, func(v Volume) matchKind { return matchFields(search, v.Name, v.ID) })
 }
 
 // NewVolume implemented in a fake way for automated tests
 func (c *FakeClient) NewVolume(v *VolumeConfig) (*VolumeResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	volume := Volume{
 		ID:            c.generateID(),
 		Name:          v.Name,
@@ -1302,6 +1501,9 @@ func (c *FakeClient) NewVolume(v *VolumeConfig) (*VolumeResult, error) {
 
 // ResizeVolume implemented in a fake way for automated tests
 func (c *FakeClient) ResizeVolume(id string, size int) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, volume := range c.Volumes {
 		if volume.ID == id {
 			c.Volumes[i].SizeGigabytes = size
@@ -1314,6 +1516,9 @@ func (c *FakeClient) ResizeVolume(id string, size int) (*SimpleResponse, error) 
 
 // AttachVolume implemented in a fake way for automated tests
 func (c *FakeClient) AttachVolume(id string, cfg VolumeAttachConfig) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, volume := range c.Volumes {
 		if volume.ID == id {
 			c.Volumes[i].InstanceID = cfg.InstanceID
@@ -1327,6 +1532,9 @@ func (c *FakeClient) AttachVolume(id string, cfg VolumeAttachConfig) (*SimpleRes
 
 // DetachVolume implemented in a fake way for automated tests
 func (c *FakeClient) DetachVolume(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, volume := range c.Volumes {
 		if volume.ID == id {
 			c.Volumes[i].InstanceID = ""
@@ -1340,6 +1548,13 @@ func (c *FakeClient) DetachVolume(id string) (*SimpleResponse, error) {
 
 // DeleteVolume implemented in a fake way for automated tests
 func (c *FakeClient) DeleteVolume(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.deleteVolume(id)
+}
+
+func (c *FakeClient) deleteVolume(id string) (*SimpleResponse, error) {
 	for i, volume := range c.Volumes {
 		if volume.ID == id {
 			c.Volumes[len(c.Volumes)-1], c.Volumes[i] = c.Volumes[i], c.Volumes[len(c.Volumes)-1]
@@ -1353,6 +1568,9 @@ func (c *FakeClient) DeleteVolume(id string) (*SimpleResponse, error) {
 
 // GetVolumeSnapshotByVolumeID implemented in a fake way for automated tests
 func (c *FakeClient) GetVolumeSnapshotByVolumeID(volumeID, snapshotID string) (*VolumeSnapshot, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, snapshot := range c.VolumeSnapshots {
 		if snapshot.VolumeID == volumeID && snapshot.SnapshotID == snapshotID {
 			return &snapshot, nil
@@ -1365,6 +1583,9 @@ func (c *FakeClient) GetVolumeSnapshotByVolumeID(volumeID, snapshotID string) (*
 
 // ListVolumeSnapshotsByVolumeID implemented in a fake way for automated tests
 func (c *FakeClient) ListVolumeSnapshotsByVolumeID(volumeID string) ([]VolumeSnapshot, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	snapshots := make([]VolumeSnapshot, 0)
 	for _, snapshot := range c.VolumeSnapshots {
 		if snapshot.VolumeID == volumeID {
@@ -1377,6 +1598,9 @@ func (c *FakeClient) ListVolumeSnapshotsByVolumeID(volumeID string) ([]VolumeSna
 
 // CreateVolumeSnapshot implemented in a fake way for automated tests
 func (c *FakeClient) CreateVolumeSnapshot(volumeID string, config *VolumeSnapshotConfig) (*VolumeSnapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	snapshot := VolumeSnapshot{
 		SnapshotID: c.generateID(),
 		Name:       config.Name,
@@ -1390,7 +1614,10 @@ func (c *FakeClient) CreateVolumeSnapshot(volumeID string, config *VolumeSnapsho
 
 // DeleteVolumeAndAllSnapshot implemented in a fake way for automated tests
 func (c *FakeClient) DeleteVolumeAndAllSnapshot(volumeID string) (*SimpleResponse, error) {
-	if _, err := c.DeleteVolume(volumeID); err != nil {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if _, err := c.deleteVolume(volumeID); err != nil {
 		return nil, err
 	}
 
@@ -1406,11 +1633,17 @@ func (c *FakeClient) DeleteVolumeAndAllSnapshot(volumeID string) (*SimpleRespons
 
 // ListVolumeSnapshots implemented in a fake way for automated tests
 func (c *FakeClient) ListVolumeSnapshots() ([]VolumeSnapshot, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.VolumeSnapshots), nil
 }
 
 // GetVolumeSnapshot implemented in a fake way for automated tests
 func (c *FakeClient) GetVolumeSnapshot(snapshotID string) (*VolumeSnapshot, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, snapshot := range c.VolumeSnapshots {
 		if snapshot.SnapshotID == snapshotID {
 			return &snapshot, nil
@@ -1423,6 +1656,9 @@ func (c *FakeClient) GetVolumeSnapshot(snapshotID string) (*VolumeSnapshot, erro
 
 // DeleteVolumeSnapshot implemented in a fake way for automated tests
 func (c *FakeClient) DeleteVolumeSnapshot(snapshotID string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, snapshot := range c.VolumeSnapshots {
 		if snapshot.SnapshotID == snapshotID {
 			c.VolumeSnapshots[len(c.VolumeSnapshots)-1], c.VolumeSnapshots[i] = c.VolumeSnapshots[i], c.VolumeSnapshots[len(c.VolumeSnapshots)-1]
@@ -1436,9 +1672,12 @@ func (c *FakeClient) DeleteVolumeSnapshot(snapshotID string) (*SimpleResponse, e
 
 // CreateWebhook implemented in a fake way for automated tests
 func (c *FakeClient) CreateWebhook(r *WebhookConfig) (*Webhook, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	webhook := Webhook{
 		ID:     c.generateID(),
-		Events: r.Events,
+		Events: slices.Clone(r.Events),
 		Secret: r.Secret,
 		URL:    r.URL,
 	}
@@ -1449,19 +1688,28 @@ func (c *FakeClient) CreateWebhook(r *WebhookConfig) (*Webhook, error) {
 
 // ListWebhooks implemented in a fake way for automated tests
 func (c *FakeClient) ListWebhooks() ([]Webhook, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.Webhooks), nil
 }
 
 // FindWebhook implemented in a fake way for automated tests
 func (c *FakeClient) FindWebhook(search string) (*Webhook, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.Webhooks, search, func(w Webhook) matchKind { return matchFields(search, w.URL, w.ID) })
 }
 
 // UpdateWebhook implemented in a fake way for automated tests
 func (c *FakeClient) UpdateWebhook(id string, r *WebhookConfig) (*Webhook, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, webhook := range c.Webhooks {
 		if webhook.ID == id {
-			webhook.Events = r.Events
+			webhook.Events = slices.Clone(r.Events)
 			webhook.Secret = r.Secret
 			webhook.URL = r.URL
 			c.Webhooks[i] = webhook
@@ -1474,6 +1722,9 @@ func (c *FakeClient) UpdateWebhook(id string, r *WebhookConfig) (*Webhook, error
 
 // DeleteWebhook implemented in a fake way for automated tests
 func (c *FakeClient) DeleteWebhook(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, webhook := range c.Webhooks {
 		if webhook.ID == id {
 			c.Webhooks[len(c.Webhooks)-1], c.Webhooks[i] = c.Webhooks[i], c.Webhooks[len(c.Webhooks)-1]
@@ -1501,44 +1752,68 @@ func (c *FakeClient) ListPermissions() ([]Permission, error) {
 
 // GetOrganisation implemented in a fake way for automated tests
 func (c *FakeClient) GetOrganisation() (*Organisation, error) {
-	return &c.Organisation, nil
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	org := c.Organisation
+	return &org, nil
 }
 
 // CreateOrganisation implemented in a fake way for automated tests
 func (c *FakeClient) CreateOrganisation(name string) (*Organisation, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	c.Organisation.ID = c.generateID()
 	c.Organisation.Name = name
-	return &c.Organisation, nil
+	org := c.Organisation
+	return &org, nil
 }
 
 // RenameOrganisation implemented in a fake way for automated tests
 func (c *FakeClient) RenameOrganisation(name string) (*Organisation, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	c.Organisation.Name = name
-	return &c.Organisation, nil
+	org := c.Organisation
+	return &org, nil
 }
 
 // AddAccountToOrganisation implemented in a fake way for automated tests
 func (c *FakeClient) AddAccountToOrganisation(accountID string) ([]Account, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	c.OrganisationAccounts = append(c.OrganisationAccounts, Account{
 		ID:        accountID,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	})
-	return c.ListAccountsInOrganisation()
+	return slices.Clone(c.OrganisationAccounts), nil
 }
 
 // ListAccountsInOrganisation implemented in a fake way for automated tests
 func (c *FakeClient) ListAccountsInOrganisation() ([]Account, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.OrganisationAccounts), nil
 }
 
 // ListRoles implemented in a fake way for automated tests
 func (c *FakeClient) ListRoles() ([]Role, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.OrganisationRoles), nil
 }
 
 // CreateRole implemented in a fake way for automated tests
 func (c *FakeClient) CreateRole(name, permissions string) (*Role, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	role := Role{
 		ID:          c.generateID(),
 		Name:        name,
@@ -1550,6 +1825,9 @@ func (c *FakeClient) CreateRole(name, permissions string) (*Role, error) {
 
 // DeleteRole implemented in a fake way for automated tests
 func (c *FakeClient) DeleteRole(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, role := range c.OrganisationRoles {
 		if role.ID == id {
 			c.OrganisationRoles[len(c.OrganisationRoles)-1], c.OrganisationRoles[i] = c.OrganisationRoles[i], c.OrganisationRoles[len(c.OrganisationRoles)-1]
@@ -1563,11 +1841,17 @@ func (c *FakeClient) DeleteRole(id string) (*SimpleResponse, error) {
 
 // ListTeams implemented in a fake way for automated tests
 func (c *FakeClient) ListTeams() ([]Team, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.OrganisationTeams), nil
 }
 
 // CreateTeam implemented in a fake way for automated tests
 func (c *FakeClient) CreateTeam(name string) (*Team, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	team := Team{
 		ID:        c.generateID(),
 		Name:      name,
@@ -1580,6 +1864,9 @@ func (c *FakeClient) CreateTeam(name string) (*Team, error) {
 
 // RenameTeam implemented in a fake way for automated tests
 func (c *FakeClient) RenameTeam(teamID, name string) (*Team, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, team := range c.OrganisationTeams {
 		if team.ID == teamID {
 			team.Name = name
@@ -1593,6 +1880,9 @@ func (c *FakeClient) RenameTeam(teamID, name string) (*Team, error) {
 
 // DeleteTeam implemented in a fake way for automated tests
 func (c *FakeClient) DeleteTeam(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, team := range c.OrganisationTeams {
 		if team.ID == id {
 			c.OrganisationTeams[len(c.OrganisationTeams)-1], c.OrganisationTeams[i] = c.OrganisationTeams[i], c.OrganisationTeams[len(c.OrganisationTeams)-1]
@@ -1606,11 +1896,17 @@ func (c *FakeClient) DeleteTeam(id string) (*SimpleResponse, error) {
 
 // ListTeamMembers implemented in a fake way for automated tests
 func (c *FakeClient) ListTeamMembers(teamID string) ([]TeamMember, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.OrganisationTeamMembers[teamID]), nil
 }
 
 // AddTeamMember implemented in a fake way for automated tests
 func (c *FakeClient) AddTeamMember(teamID, userID, permissions, roles string) ([]TeamMember, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.OrganisationTeamMembers == nil {
 		c.OrganisationTeamMembers = map[string][]TeamMember{}
 	}
@@ -1624,11 +1920,14 @@ func (c *FakeClient) AddTeamMember(teamID, userID, permissions, roles string) ([
 		UpdatedAt:   time.Now(),
 	})
 
-	return c.ListTeamMembers(teamID)
+	return slices.Clone(c.OrganisationTeamMembers[teamID]), nil
 }
 
 // UpdateTeamMember implemented in a fake way for automated tests
 func (c *FakeClient) UpdateTeamMember(teamID, teamMemberID, permissions, roles string) (*TeamMember, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	members := c.OrganisationTeamMembers[teamID]
 	for i, teamMember := range members {
 		if teamMember.ID == teamMemberID {
@@ -1644,6 +1943,9 @@ func (c *FakeClient) UpdateTeamMember(teamID, teamMemberID, permissions, roles s
 
 // RemoveTeamMember implemented in a fake way for automated tests
 func (c *FakeClient) RemoveTeamMember(teamID, teamMemberID string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, teamMember := range c.OrganisationTeamMembers[teamID] {
 		if teamMember.ID == teamMemberID {
 			c.OrganisationTeamMembers[teamID][len(c.OrganisationTeamMembers[teamID])-1], c.OrganisationTeamMembers[teamID][i] = c.OrganisationTeamMembers[teamID][i], c.OrganisationTeamMembers[teamID][len(c.OrganisationTeamMembers[teamID])-1]
@@ -1657,11 +1959,17 @@ func (c *FakeClient) RemoveTeamMember(teamID, teamMemberID string) (*SimpleRespo
 
 // ListLoadBalancers implemented in a fake way for automated tests
 func (c *FakeClient) ListLoadBalancers() ([]LoadBalancer, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return slices.Clone(c.LoadBalancers), nil
 }
 
 // GetLoadBalancer implemented in a fake way for automated tests
 func (c *FakeClient) GetLoadBalancer(id string) (*LoadBalancer, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	for _, lb := range c.LoadBalancers {
 		if lb.ID == id {
 			return &lb, nil
@@ -1674,11 +1982,17 @@ func (c *FakeClient) GetLoadBalancer(id string) (*LoadBalancer, error) {
 
 // FindLoadBalancer implemented in a fake way for automated tests
 func (c *FakeClient) FindLoadBalancer(search string) (*LoadBalancer, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.LoadBalancers, search, func(lb LoadBalancer) matchKind { return matchFields(search, lb.Name, lb.ID) })
 }
 
 // CreateLoadBalancer implemented in a fake way for automated tests
 func (c *FakeClient) CreateLoadBalancer(r *LoadBalancerConfig) (*LoadBalancer, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	loadbalancer := LoadBalancer{
 		ID:                           c.generateID(),
 		Name:                         r.Name,
@@ -1711,6 +2025,9 @@ func (c *FakeClient) CreateLoadBalancer(r *LoadBalancerConfig) (*LoadBalancer, e
 
 // UpdateLoadBalancer implemented in a fake way for automated tests
 func (c *FakeClient) UpdateLoadBalancer(id string, r *LoadBalancerUpdateConfig) (*LoadBalancer, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, lb := range c.LoadBalancers {
 		if lb.ID == id {
 			// Fields left unset in the request keep their current value.
@@ -1763,6 +2080,9 @@ func loadBalancerBackends(configs []LoadBalancerBackendConfig) []LoadBalancerBac
 
 // DeleteLoadBalancer implemented in a fake way for automated tests
 func (c *FakeClient) DeleteLoadBalancer(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	for i, lb := range c.LoadBalancers {
 		if lb.ID == id {
 			c.LoadBalancers[len(c.LoadBalancers)-1], c.LoadBalancers[i] = c.LoadBalancers[i], c.LoadBalancers[len(c.LoadBalancers)-1]
@@ -1776,6 +2096,9 @@ func (c *FakeClient) DeleteLoadBalancer(id string) (*SimpleResponse, error) {
 
 // ListKubernetesClusterPools implemented in a fake way for automated tests
 func (c *FakeClient) ListKubernetesClusterPools(cid string) ([]KubernetesPool, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	cluster, err := c.cluster(cid)
 	if err != nil {
 		return nil, err
@@ -1785,6 +2108,9 @@ func (c *FakeClient) ListKubernetesClusterPools(cid string) ([]KubernetesPool, e
 
 // GetKubernetesClusterPool implemented in a fake way for automated tests
 func (c *FakeClient) GetKubernetesClusterPool(cid, pid string) (*KubernetesPool, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	pool, err := c.pool(cid, pid)
 	if err != nil {
 		return nil, err
@@ -1795,6 +2121,9 @@ func (c *FakeClient) GetKubernetesClusterPool(cid, pid string) (*KubernetesPool,
 
 // FindKubernetesClusterPool implemented in a fake way for automated tests
 func (c *FakeClient) FindKubernetesClusterPool(cid, search string) (*KubernetesPool, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	cluster, err := c.cluster(cid)
 	if err != nil {
 		return nil, err
@@ -1809,6 +2138,9 @@ func (c *FakeClient) FindKubernetesClusterPool(cid, search string) (*KubernetesP
 
 // DeleteKubernetesClusterPoolInstance implemented in a fake way for automated tests
 func (c *FakeClient) DeleteKubernetesClusterPoolInstance(cid, pid, id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	pool, err := c.pool(cid, pid)
 	if err != nil {
 		return nil, err
@@ -1830,6 +2162,9 @@ func (c *FakeClient) DeleteKubernetesClusterPoolInstance(cid, pid, id string) (*
 
 // UpdateKubernetesClusterPool implemented in a fake way for automated tests
 func (c *FakeClient) UpdateKubernetesClusterPool(cid, pid string, config *KubernetesClusterPoolUpdateConfig) (*KubernetesPool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	pool, err := c.pool(cid, pid)
 	if err != nil {
 		return nil, err
@@ -1843,10 +2178,10 @@ func (c *FakeClient) UpdateKubernetesClusterPool(cid, pid string, config *Kubern
 		pool.Size = config.Size
 	}
 	if config.Labels != nil {
-		pool.Labels = config.Labels
+		pool.Labels = maps.Clone(config.Labels)
 	}
 	if config.Taints != nil {
-		pool.Taints = config.Taints
+		pool.Taints = slices.Clone(config.Taints)
 	}
 
 	updated := clonePool(*pool)
@@ -1916,11 +2251,17 @@ func (c *FakeClient) pool(cid, pid string) (*KubernetesPool, error) {
 
 // ListIPs implemented in a fake way for automated tests
 func (c *FakeClient) ListIPs() (*PaginatedIPs, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return &PaginatedIPs{Page: 1, Pages: 1, PerPage: len(c.IP), Items: slices.Clone(c.IP)}, nil
 }
 
 // GetIP implemented in a fake way for automated tests
 func (c *FakeClient) GetIP(id string) (*IP, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	ip, err := c.ip(id)
 	if err != nil {
 		return nil, err
@@ -1931,11 +2272,17 @@ func (c *FakeClient) GetIP(id string) (*IP, error) {
 
 // FindIP implemented in a fake way for automated tests
 func (c *FakeClient) FindIP(search string) (*IP, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	return findOne(c.IP, search, func(ip IP) matchKind { return matchFields(search, ip.IP, ip.Name, ip.ID) })
 }
 
 // NewIP implemented in a fake way for automated tests
 func (c *FakeClient) NewIP(v *CreateIPRequest) (*IP, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	ip := IP{
 		ID:   c.generateID(),
 		Name: v.Name,
@@ -1950,6 +2297,9 @@ func (c *FakeClient) NewIP(v *CreateIPRequest) (*IP, error) {
 
 // UpdateIP implemented in a fake way for automated tests
 func (c *FakeClient) UpdateIP(id string, v *UpdateIPRequest) (*IP, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	ip, err := c.ip(id)
 	if err != nil {
 		return nil, err
@@ -1961,6 +2311,9 @@ func (c *FakeClient) UpdateIP(id string, v *UpdateIPRequest) (*IP, error) {
 
 // DeleteIP implemented in a fake way for automated tests
 func (c *FakeClient) DeleteIP(id string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	i := slices.IndexFunc(c.IP, func(ip IP) bool { return ip.ID == id })
 	if i == -1 {
 		return nil, notFound(ZeroMatchesError, id)
@@ -1974,6 +2327,10 @@ func (c *FakeClient) AssignIP(id, resourceID, resourceType, region string) (*Sim
 	if resourceID == "" || resourceType == "" {
 		return nil, fmt.Errorf("resource ID and type are required")
 	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	ip, err := c.ip(id)
 	if err != nil {
 		return nil, err
@@ -1984,6 +2341,9 @@ func (c *FakeClient) AssignIP(id, resourceID, resourceType, region string) (*Sim
 
 // UnassignIP implemented in a fake way for automated tests
 func (c *FakeClient) UnassignIP(id, region string) (*SimpleResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	ip, err := c.ip(id)
 	if err != nil {
 		return nil, err
